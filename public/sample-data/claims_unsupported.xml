@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<claims>
+  <claim id="CLM-DEMO-XML" patient_id="PAT-1001" amount="125.00" />
+</claims>

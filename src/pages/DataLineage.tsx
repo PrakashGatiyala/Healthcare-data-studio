@@ -2,7 +2,11 @@ import { ArrowRight } from "lucide-react";
 import { Link, useSearchParams } from "react-router-dom";
 import { useApp } from "../context/AppContext";
 import DataTable from "../components/DataTable";
-import { formatNumber } from "../services/mockService";
+import {
+  CONNECTORS,
+  formatNumber,
+  summarizeInspections,
+} from "../services/mockService";
 
 const metrics = [
   {
@@ -44,17 +48,21 @@ export default function DataLineage() {
   const selected = response?.answer.lineage || params.get("metric");
   const total = state.files.reduce((sum, file) => sum + file.rows.length, 0);
   const result = state.processing;
+  const inspections = state.connectors.flatMap(
+    (connector) => connector.inspections,
+  );
+  const checks = summarizeInspections(inspections);
   const nodes = [
     {
       title: "Sources",
-      count: `${state.files.length} files`,
-      detail: `${formatNumber(total)} parsed records`,
+      count: `${state.connectors.filter((connector) => connector.status === "ready").length} checked sources`,
+      detail: `${checks.checked} extracts checked · ${checks.corrupted + checks.unsupported} excluded`,
       done: !!state.files.length,
     },
     {
       title: "Bronze",
       count: state.bronze ? `${formatNumber(total)} records` : "Pending",
-      detail: "Raw local source records",
+      detail: `${state.files.length} valid connector extracts`,
       done: state.bronze,
     },
     {
@@ -144,7 +152,7 @@ export default function DataLineage() {
               Stage: "Bronze",
               Input: total,
               Output: state.bronze ? total : "—",
-              Transformation: "Parse CSV/JSON; preserve raw records",
+              Transformation: `Connector checks; ${checks.valid} valid extracts; ${checks.corrupted + checks.unsupported} failed extracts excluded; preserve raw rows`,
               Status: state.bronze ? "Ingested" : "Pending",
             },
             {
@@ -196,22 +204,41 @@ export default function DataLineage() {
               "Business metric": metric.metric,
               "Gold fields": metric.gold,
               "Silver transformation": metric.silver,
-              "Bronze source": metric.bronze,
+              "Bronze source": metric.bronze
+                .split(" + ")
+                .map(
+                  (source) =>
+                    `${CONNECTORS.find((connector) => connector.source === source)?.name} / ${source}`,
+                )
+                .join(" + "),
             }))}
         />
       </section>
       <section className="card">
-        <h2>Source file provenance</h2>
+        <h2>Connector extract provenance</h2>
         <DataTable
-          rows={state.files.map((file) => ({
-            File: file.name,
-            Source: file.source,
-            Records: file.rows.length,
-            Status: state.bronze
-              ? "Ingested into Bronze"
-              : "Selected; not ingested",
+          rows={inspections.map((inspection) => ({
+            Connector: CONNECTORS.find(
+              (connector) => connector.id === inspection.connectorId,
+            )!.name,
+            Feed: CONNECTORS.find(
+              (connector) => connector.id === inspection.connectorId,
+            )!.source,
+            Extract: inspection.name,
+            Records:
+              inspection.status === "valid" ? inspection.recordCount : "—",
+            Status:
+              inspection.status === "valid"
+                ? state.bronze
+                  ? "Ingested into Bronze"
+                  : "Checked; ready for ingestion"
+                : "Excluded",
+            Detail:
+              inspection.status === "valid"
+                ? "CSV/JSON parsing passed"
+                : inspection.reason,
           }))}
-          empty="Upload source files to begin a lineage trail."
+          empty="Connect a source to begin its extract inspection and lineage trail."
         />
       </section>
     </>

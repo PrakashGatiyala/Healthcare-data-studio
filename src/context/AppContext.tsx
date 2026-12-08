@@ -5,10 +5,22 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import type { AppState, PrivacyOptions, ReviewCase, Source } from "../types";
+import type {
+  AppState,
+  ConnectorId,
+  PrivacyOptions,
+  ReviewCase,
+} from "../types";
 import * as service from "../services/mockService";
 
 const initialState = (): AppState => ({
+  connectors: service.CONNECTORS.map(({ id }) => ({
+    id,
+    status: "disconnected",
+    inspections: [],
+    checkedAt: null,
+    error: null,
+  })),
   files: [],
   bronze: false,
   processing: null,
@@ -21,6 +33,7 @@ const initialState = (): AppState => ({
 const invalidate = (state: AppState): AppState => ({
   ...initialState(),
   files: state.files,
+  connectors: state.connectors,
 });
 function useAppState() {
   const [state, setState] = useState<AppState>(initialState);
@@ -63,6 +76,88 @@ function useAppState() {
     }
   }
 
+  function checkConnector(id: ConnectorId, establishConnection: boolean) {
+    if (running.current) return Promise.resolve(false);
+    const connector = service.CONNECTORS.find((item) => item.id === id);
+    if (!connector) return Promise.resolve(false);
+    const version = generation.current;
+    return execute(
+      establishConnection
+        ? `Connecting to ${connector.name}`
+        : `Checking ${connector.name} extracts`,
+      async () => {
+        // Drop stale checked data immediately; a failed recheck cannot expose old results.
+        setState((previous) => ({
+          ...invalidate(previous),
+          files: previous.files.filter((file) => file.connectorId !== id),
+          connectors: previous.connectors.map((item) =>
+            item.id === id
+              ? {
+                  ...item,
+                  status: establishConnection ? "connecting" : "scanning",
+                  inspections: [],
+                  checkedAt: null,
+                  error: null,
+                }
+              : item,
+          ),
+        }));
+        try {
+          if (establishConnection) {
+            await service.connectSource(id);
+            if (version !== generation.current) return {};
+            setBusy(`Checking ${connector.name} extracts`);
+            setState((previous) => ({
+              ...previous,
+              connectors: previous.connectors.map((item) =>
+                item.id === id ? { ...item, status: "scanning" } : item,
+              ),
+            }));
+          }
+          const scan = await service.scanSource(id);
+          if (version !== generation.current) return {};
+          return {
+            files: [
+              ...state.files.filter((file) => file.connectorId !== id),
+              ...scan.files,
+            ],
+            connectors: state.connectors.map((item) =>
+              item.id === id
+                ? {
+                    ...item,
+                    status: "ready" as const,
+                    inspections: scan.inspections,
+                    checkedAt: new Date().toISOString(),
+                    error: null,
+                  }
+                : item,
+            ),
+          };
+        } catch (error) {
+          if (version === generation.current) {
+            setState((previous) => ({
+              ...previous,
+              connectors: previous.connectors.map((item) =>
+                item.id === id
+                  ? {
+                      ...item,
+                      status: "error",
+                      error:
+                        error instanceof Error
+                          ? error.message
+                          : "Checks failed. Recheck to retry.",
+                    }
+                  : item,
+              ),
+            }));
+          }
+          throw error;
+        }
+      },
+      `${connector.name} checks complete. Valid extracts are ready; failed extracts are excluded.`,
+    );
+  }
+
   return {
     state,
     busy,
@@ -78,45 +173,48 @@ function useAppState() {
       setState(initialState());
       setBusy("");
       setError("");
-      setNotice("Demo reset. All uploaded data and results have been cleared.");
+      setNotice(
+        "Demo reset. All connections, source data and results have been cleared.",
+      );
     },
-    loadSamples: () =>
-      execute(
-        "Loading sample data",
-        async () => ({
-          ...initialState(),
-          files: await service.loadSampleFiles(),
-        }),
-        "Synthetic sample files loaded. Ready for Bronze ingestion.",
-      ),
-    upload: (source: Source, files: File[]) =>
-      execute(
-        `Reading ${source} files`,
-        async () => {
-          // Parse the selection atomically: a malformed file leaves the existing workspace intact.
-          const additions = await Promise.all(
-            files.map((file) => service.readSourceFile(file, source)),
-          );
-          return {
-            ...invalidate(state),
-            files: [...state.files, ...additions],
-          };
-        },
-        "Files read locally. Preview the records before ingestion.",
-      ),
-    removeFile: (id: string) => {
+    connectConnector: (id: ConnectorId) => checkConnector(id, true),
+    recheckConnector: (id: ConnectorId) => checkConnector(id, false),
+    disconnectConnector: (id: ConnectorId) => {
       if (running.current) return;
       setState((previous) => ({
         ...invalidate(previous),
-        files: previous.files.filter((file) => file.id !== id),
+        files: previous.files.filter((file) => file.connectorId !== id),
+        connectors: previous.connectors.map((item) =>
+          item.id === id
+            ? {
+                ...item,
+                status: "disconnected",
+                inspections: [],
+                checkedAt: null,
+                error: null,
+              }
+            : item,
+        ),
       }));
-      setNotice("Source removed. Downstream results have been cleared.");
+      setNotice(
+        "Connector disconnected. Its checked data and all downstream results have been cleared.",
+      );
       setError("");
     },
     ingest: () =>
       execute(
         "Ingesting into Bronze",
         async () => {
+          if (
+            state.connectors.some(
+              (item) =>
+                item.status === "connecting" || item.status === "scanning",
+            )
+          ) {
+            throw new Error(
+              "Wait for connector checks to finish before ingestion.",
+            );
+          }
           await service.ingestBronze(state.files);
           return { bronze: true };
         },

@@ -1,7 +1,38 @@
 export type Source = "EHR" | "Claims" | "Pharmacy";
+export type ConnectorId = "salesforce" | "siebel" | "sap";
+export type ConnectorStatus =
+  "disconnected" | "connecting" | "scanning" | "ready" | "error";
+export interface ConnectorDefinition {
+  id: ConnectorId;
+  name: string;
+  source: Source;
+  description: string;
+  extracts: string[];
+}
+export interface ExtractInspection {
+  id: string;
+  connectorId: ConnectorId;
+  name: string;
+  size: number;
+  status: "valid" | "corrupted" | "unsupported";
+  recordCount: number;
+  reason: string;
+}
+export interface ConnectorState {
+  id: ConnectorId;
+  status: ConnectorStatus;
+  inspections: ExtractInspection[];
+  checkedAt: string | null;
+  error: string | null;
+}
+export interface ConnectorScan {
+  files: SourceFile[];
+  inspections: ExtractInspection[];
+}
 export type DataRow = Record<string, unknown>;
 export interface SourceFile {
   id: string;
+  connectorId: ConnectorId;
   source: Source;
   name: string;
   size: number;
@@ -76,6 +107,7 @@ export interface ChatMessage {
   answer: AnalyticsResult;
 }
 export interface AppState {
+  connectors: ConnectorState[];
   files: SourceFile[];
   bronze: boolean;
   processing: ProcessingResult | null;

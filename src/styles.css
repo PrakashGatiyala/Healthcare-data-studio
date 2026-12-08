@@ -1002,3 +1002,68 @@ td {
     scroll-behavior: auto;
   }
 }
+
+/* Connector-led Bronze ingestion, using the existing card and table styles. */
+.connectorcard {
+  display: flex;
+  flex-direction: column;
+}
+.connectorcard .sourceicon {
+  margin-bottom: 8px;
+}
+.connectorcard > .actions {
+  margin-top: auto;
+  padding-top: 16px;
+}
+.connectorstatus {
+  align-self: flex-start;
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  white-space: normal;
+}
+.connectorerror {
+  font-size: 12px;
+  color: #94372e;
+  overflow-wrap: anywhere;
+}
+tfoot td,
+tfoot th {
+  font-weight: 700;
+  background: #edf4ff;
+  border-top: 1px solid var(--border);
+}
+.patientpreview {
+  margin-bottom: 16px;
+  align-items: start;
+}
+.patientrecord {
+  margin-top: 14px;
+  border-top: 1px solid var(--border);
+  padding-top: 12px;
+}
+.patientrecord summary {
+  cursor: pointer;
+  font-size: 11px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.patientrecord dl {
+  margin: 10px 0 0;
+  font-size: 12px;
+}
+.patientrecord dl > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
+  gap: 10px;
+  padding: 6px 0;
+  border-bottom: 1px solid #edf1f6;
+}
+.patientrecord dt {
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.patientrecord dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}

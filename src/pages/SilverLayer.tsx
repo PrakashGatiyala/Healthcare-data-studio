@@ -2,7 +2,7 @@ import { ArrowRight, Check, X } from "lucide-react";
 import { Link, useNavigate } from "react-router-dom";
 import { useApp } from "../context/AppContext";
 import DataTable from "../components/DataTable";
-import { formatNumber } from "../services/mockService";
+import { CONNECTORS, formatNumber } from "../services/mockService";
 
 export default function SilverLayer() {
   const { state, busy, process, review, publishSilver } = useApp();
@@ -32,8 +32,8 @@ export default function SilverLayer() {
       </div>
       {!state.bronze && (
         <div className="notice">
-          Ingest source files into Bronze before processing.{" "}
-          <Link to="/">Go to Dashboard →</Link>
+          Connect a source, complete its checks and ingest valid extracts into
+          Bronze before processing. <Link to="/">Go to Dashboard →</Link>
         </div>
       )}
       <section className="card">
@@ -44,9 +44,9 @@ export default function SilverLayer() {
           </span>
         </div>
         <div className="sourcepills">
-          {(["EHR", "Claims", "Pharmacy"] as const).map((source) => (
-            <span className="pill" key={source}>
-              {source} ·{" "}
+          {CONNECTORS.map(({ id, name, source }) => (
+            <span className="pill" key={id}>
+              {name} / {source} ·{" "}
               {formatNumber(
                 state.files
                   .filter((file) => file.source === source)
@@ -57,8 +57,8 @@ export default function SilverLayer() {
           ))}
         </div>
         <div className="muted">
-          {state.files.length} source files · {formatNumber(total)} total parsed
-          records
+          {state.files.length} valid connector extracts · {formatNumber(total)}{" "}
+          total parsed records · Failed extracts excluded
         </div>
       </section>
       <div className="grid g2">

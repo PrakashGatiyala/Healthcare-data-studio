@@ -1,22 +1,68 @@
 import type {
   AnalyticsResult,
+  ConnectorDefinition,
+  ConnectorId,
+  ConnectorScan,
   DataRow,
+  ExtractInspection,
   GoldRecord,
   MasterRecord,
   PrivacyOptions,
   PrivacyResult,
   ProcessingResult,
-  Source,
   SourceFile,
 } from "../types";
 
 // Replace these browser-only operations with REST calls when a backend is available.
-// No uploaded records or questions leave this module's in-memory workflow.
+// Synthetic records and questions stay in this module's in-memory workflow.
 const delay = () => new Promise<void>((resolve) => setTimeout(resolve, 500));
 export const formatNumber = (value: number) => value.toLocaleString();
 export const formatSize = (bytes: number) =>
   bytes < 1024 ? `${bytes} B` : `${(bytes / 1024).toFixed(1)} KB`;
 const unique = <T>(values: T[]) => [...new Set(values)];
+
+// These platform-to-feed assignments are illustrative, not real integrations.
+export const CONNECTORS: ConnectorDefinition[] = [
+  {
+    id: "salesforce",
+    name: "Salesforce",
+    source: "EHR",
+    description: "Patient, provider and encounter records",
+    extracts: ["ehr_synthetic.csv", "ehr_corrupted.json"],
+  },
+  {
+    id: "siebel",
+    name: "Oracle Siebel",
+    source: "Claims",
+    description: "Medical claims and practice attribution",
+    extracts: ["claims_synthetic.csv", "claims_unsupported.xml"],
+  },
+  {
+    id: "sap",
+    name: "SAP",
+    source: "Pharmacy",
+    description: "Medication dispense history",
+    extracts: ["pharmacy_synthetic.csv"],
+  },
+];
+
+export function summarizeInspections(inspections: ExtractInspection[]) {
+  return {
+    checked: inspections.length,
+    valid: inspections.filter((file) => file.status === "valid").length,
+    corrupted: inspections.filter((file) => file.status === "corrupted").length,
+    unsupported: inspections.filter((file) => file.status === "unsupported")
+      .length,
+    records: inspections.reduce((sum, file) => sum + file.recordCount, 0),
+  };
+}
+
+export async function connectSource(connectorId: ConnectorId): Promise<void> {
+  await delay();
+  if (!CONNECTORS.some((connector) => connector.id === connectorId)) {
+    throw new Error("Unknown source connector.");
+  }
+}
 
 // A small CSV parser that handles quoted commas, escaped quotes and multiline fields.
 export function parseCsv(text: string): DataRow[] {
@@ -80,7 +126,10 @@ export function parseCsv(text: string): DataRow[] {
 
 export function parseDataset(text: string, filename: string): DataRow[] {
   if (/\.csv$/i.test(filename)) return parseCsv(text);
-  if (!/\.json$/i.test(filename)) throw new Error("Choose a CSV or JSON file.");
+  if (!/\.json$/i.test(filename))
+    throw new Error(
+      "Unsupported extract format. Supported formats: CSV and JSON.",
+    );
   let parsed: unknown;
   try {
     parsed = JSON.parse(text.replace(/^\uFEFF/, ""));
@@ -117,42 +166,95 @@ export function parseDataset(text: string, filename: string): DataRow[] {
   return records as DataRow[];
 }
 
-export async function readSourceFile(
-  file: File,
-  source: Source,
-): Promise<SourceFile> {
-  if (file.size > 20_000_000)
-    throw new Error(`${file.name}: the file limit is 20 MB.`);
-  const rows = parseDataset(await file.text(), file.name);
-  return {
-    id: crypto.randomUUID(),
-    name: file.name,
-    source,
-    size: file.size,
-    rows,
-  };
-}
-
-export async function loadSampleFiles(): Promise<SourceFile[]> {
-  return Promise.all(
-    (["EHR", "Claims", "Pharmacy"] as Source[]).map(async (source) => {
-      const name = `${source.toLowerCase()}_synthetic.csv`;
-      const response = await fetch(
-        `${import.meta.env.BASE_URL}sample-data/${name}`,
-      );
-      if (!response.ok)
-        throw new Error(`Could not load ${name}. Please try again.`);
-      return readSourceFile(
-        new File([await response.text()], name, { type: "text/csv" }),
-        source,
-      );
+export async function scanSource(
+  connectorId: ConnectorId,
+): Promise<ConnectorScan> {
+  await delay();
+  const connector = CONNECTORS.find((item) => item.id === connectorId);
+  if (!connector) throw new Error("Unknown source connector.");
+  const results = await Promise.all(
+    connector.extracts.map(async (name) => {
+      let text: string;
+      try {
+        const response = await fetch(
+          `${import.meta.env?.BASE_URL || "/"}sample-data/${name}`,
+        );
+        if (
+          !response.ok ||
+          response.headers.get("content-type")?.includes("text/html")
+        ) {
+          throw new Error("Extract unavailable");
+        }
+        text = await response.text();
+      } catch {
+        // Retrieval failures fail the scan; they are not reported as corrupt data.
+        throw new Error(
+          `Could not retrieve ${name} from ${connector.name}'s demo extracts. Recheck to retry.`,
+        );
+      }
+      const id = `${connectorId}:${name}`;
+      const size = new TextEncoder().encode(text).length;
+      const inspection: ExtractInspection = {
+        id,
+        connectorId,
+        name,
+        size,
+        status: "valid",
+        recordCount: 0,
+        reason: "CSV/JSON parsing passed. Ready for Bronze.",
+      };
+      if (!/\.(csv|json)$/i.test(name)) {
+        return {
+          inspection: {
+            ...inspection,
+            status: "unsupported" as const,
+            reason:
+              "Unsupported format. Only CSV and JSON extracts are accepted.",
+          },
+          file: null,
+        };
+      }
+      try {
+        const rows = parseDataset(text, name);
+        const file: SourceFile = {
+          id,
+          connectorId,
+          source: connector.source,
+          name,
+          size,
+          rows,
+        };
+        return {
+          inspection: { ...inspection, recordCount: rows.length },
+          file,
+        };
+      } catch (error) {
+        return {
+          inspection: {
+            ...inspection,
+            status: "corrupted" as const,
+            reason:
+              error instanceof Error
+                ? error.message
+                : "The extract could not be parsed.",
+          },
+          file: null,
+        };
+      }
     }),
   );
+  return {
+    inspections: results.map((result) => result.inspection),
+    files: results.flatMap((result) => (result.file ? [result.file] : [])),
+  };
 }
 
 export async function ingestBronze(files: SourceFile[]) {
   await delay();
-  if (!files.length) throw new Error("Upload at least one source file first.");
+  if (!files.length)
+    throw new Error(
+      "Connect a source and complete its checks with at least one valid extract first.",
+    );
 }
 
 const normalizeKey = (key: string) =>

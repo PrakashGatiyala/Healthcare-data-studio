@@ -79,10 +79,10 @@ export default function Layout() {
             <Outlet />
           </div>
           <div className="footer">
-            Frontend POC · Synthetic data only · Uploaded files stay in browser
-            memory and clear on refresh. Processing, matching and privacy rules
-            are demonstrations; analytical counts are calculated locally. No
-            database or LLM connection.
+            Frontend POC · Synthetic connectors only · Source data stays in
+            browser memory and clears on refresh. Processing, matching and
+            privacy rules are demonstrations; analytical counts are calculated
+            locally. No database or LLM connection.
           </div>
         </div>
       </main>
