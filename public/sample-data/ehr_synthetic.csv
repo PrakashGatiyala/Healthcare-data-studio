@@ -1,9 +1,9 @@
-patient_id,patient_name,dob,phone,email,diagnosis,practice
-PAT-1001,Sarah Johnson,1974-05-12,555-0101,sarah@example.invalid,E11.9,Northside Practice
-PAT-1002,Marcus Chen,1988-09-03,555-0102,marcus@example.invalid,I10,Central Medical
-PAT-1003,Amara Patel,1960-02-24,555-0103,amara@example.invalid,E11.9,Northside Practice
-PAT-1004,Lucas Rivera,1995-11-17,555-0104,lucas@example.invalid,J45.909,Westside Care
-PAT-1005,Olivia Reed,1981-07-08,555-0105,olivia@example.invalid,E10.9,Central Medical
-PAT-1006,Noah Brooks,1952-12-01,555-0106,noah@example.invalid,I10,Westside Care
-PAT-1007,Isla Morgan,1970-04-15,555-0107,isla@example.invalid,E11.9,Northside Practice
-PAT-1008,Ethan Davis,1990-01-20,555-0108,ethan@example.invalid,E78.5,Central Medical
+patient_id,Full_Name__c,Birth_Date__c,phone,Email__c,diagnosis,practice
+PAT-1001,  Sarah   Johnson  ,1974/05/12,(202) 555-0101, SARAH@EXAMPLE.INVALID , e11.9 ," Northside   Practice "
+PAT-1002,Marcus Chen,1988-09-03,+12025550102,marcus@example.invalid,I10,Central Medical
+PAT-1003,Amara Patel,1960-02-24,+12025550103,amara@example.invalid,E11.9,Northside Practice
+PAT-1004,Lucas Rivera,1995-11-17,+12025550104,lucas@example.invalid,J45.909,Westside Care
+PAT-1005,Olivia Reed,1981-07-08,+12025550105,olivia@example.invalid,E10.9,Central Medical
+PAT-1006,Noah Brooks,1952-12-01,+12025550106,noah@example.invalid,I10,Westside Care
+PAT-1007,Isla Morgan,1970-04-15,+12025550107,isla@example.invalid,E11.9,Northside Practice
+PAT-1008,Ethan Davis,1990-01-20,+12025550108,ethan@example.invalid,E78.5,Central Medical

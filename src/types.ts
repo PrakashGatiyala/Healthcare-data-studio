@@ -48,7 +48,21 @@ export interface MasterRecord {
   diagnosis: string[];
   practices: string[];
   medications: string[];
-  events: { medication: string; date: string }[];
+  events: {
+    id: string;
+    medication: string;
+    date: string;
+    provenance: string[];
+  }[];
+  claims: {
+    id: string;
+    amount: number | null;
+    diagnosis: string;
+    practice: string;
+    provenance: string[];
+  }[];
+  canonicalRowIds: string[];
+  patientIds: string[];
   sources: Source[];
   sourceRecords: string[];
   confidence: number;
@@ -60,6 +74,8 @@ export interface ReviewCase {
   leftName: string;
   rightName: string;
   confidence: number;
+  reason: string;
+  evidence: { field: string; left: string; right: string; result: string }[];
   decision: "approved" | "rejected" | null;
 }
 export interface ProcessingResult {
@@ -70,6 +86,106 @@ export interface ProcessingResult {
   baseRecords: MasterRecord[];
   records: MasterRecord[];
   reviews: ReviewCase[];
+  canonicalRows: CanonicalRow[];
+  cleansedRows: CanonicalRow[];
+  retainedRows: CanonicalRow[];
+  changes: FieldChange[];
+  issues: ProcessingIssue[];
+  duplicates: DuplicateEvidence[];
+  quarantine: QuarantineRecord[];
+  matches: MatchEvidence[];
+  survivorship: SurvivorshipDecision[];
+  stages: ProcessingStage[];
+  validations: SilverValidation[];
+}
+export interface CanonicalFields {
+  patient_id: string | null;
+  patient_name: string | null;
+  dob: string | null;
+  phone: string | null;
+  email: string | null;
+  diagnosis: string | null;
+  practice: string | null;
+  claim_id: string | null;
+  amount: string | number | null;
+  rx_id: string | null;
+  medication: string | null;
+  dispense_date: string | null;
+}
+export type CanonicalField = keyof CanonicalFields;
+export interface CanonicalRow {
+  id: string;
+  connectorId: ConnectorId;
+  source: Source;
+  extract: string;
+  rowNumber: number;
+  sourceRecordId: string;
+  raw: DataRow;
+  fields: CanonicalFields;
+  mappings: { sourceField: string; canonicalField: CanonicalField }[];
+}
+export interface FieldChange {
+  rowId: string;
+  patientId: string;
+  field: CanonicalField;
+  before: string | number | null;
+  after: string | number | null;
+  rule: string;
+}
+export interface ProcessingIssue {
+  rowId: string;
+  field: string;
+  code:
+    "required" | "type" | "date" | "amount" | "contact" | "duplicate_conflict";
+  severity: "error" | "warning";
+  message: string;
+}
+export interface QuarantineRecord {
+  row: CanonicalRow;
+  reasons: string[];
+}
+export interface DuplicateEvidence {
+  businessKey: string;
+  retainedRowId: string;
+  duplicateRowId: string;
+}
+export interface MatchEvidence {
+  masterId: string;
+  rowIds: string[];
+  rule: string;
+}
+export interface SurvivorshipDecision {
+  masterId: string;
+  patientId: string;
+  field: "name" | "dob" | "phone" | "email";
+  candidates: {
+    value: string;
+    source: Source;
+    rowId: string;
+    sourceRecordId: string;
+  }[];
+  value: string;
+  winnerRowId: string | null;
+  reason: string;
+}
+export interface ProcessingStage {
+  id: "schema" | "cleansing" | "deduplication" | "matching" | "survivorship";
+  title: string;
+  rules: string[];
+  inputCount: number;
+  outputCount: number;
+  inputUnit: string;
+  outputUnit: string;
+  summary: string;
+}
+export interface SilverValidation {
+  id: string;
+  rule: string;
+  severity: "blocking" | "warning";
+  population: number;
+  issueCount: number;
+  status: "pass" | "blocked" | "quarantined" | "warning";
+  disposition: string;
 }
 export interface PrivacyOptions {
   identify: boolean;

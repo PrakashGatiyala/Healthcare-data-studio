@@ -160,7 +160,7 @@ export default function DataLineage() {
               Input: state.bronze ? total : "—",
               Output: state.silver ? result!.records.length : "—",
               Transformation: result
-                ? `${result.duplicateCount} exact duplicates removed; ${result.reviews.filter((item) => item.decision === "approved").length} merges approved; ${result.reviews.filter((item) => item.decision === "rejected").length} merges rejected`
+                ? `${result.quarantine.length} source rows quarantined; ${result.duplicateCount} duplicates removed; ${result.retainedRows.length} rows retained; ${result.reviews.filter((item) => item.decision === "approved").length} merges approved; field-level survivorship and validation recorded`
                 : "Normalize, deduplicate, match, steward review",
               Status: state.silver
                 ? "Published"

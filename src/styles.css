@@ -1067,3 +1067,195 @@ tfoot th {
   margin: 0;
   overflow-wrap: anywhere;
 }
+
+/* Explainable Silver processing and field-level evidence. */
+.referencebanner {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 13px;
+  background: #edf4ff;
+  border-radius: 8px;
+  margin-top: 14px;
+}
+.referencebanner > svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+  color: var(--blue);
+}
+.referencebanner small {
+  display: block;
+  color: var(--muted);
+  margin-top: 4px;
+}
+.silvermetrics {
+  margin-bottom: 16px;
+}
+.silverstep {
+  padding: 0;
+  overflow: hidden;
+}
+.silverstep > summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 18px 20px;
+  cursor: pointer;
+  list-style: none;
+}
+.silverstep > summary::-webkit-details-marker {
+  display: none;
+}
+.silverstep > summary::after {
+  content: "+";
+  font-size: 20px;
+  color: var(--muted);
+  margin-left: 5px;
+}
+.silverstep[open] > summary::after {
+  content: "−";
+}
+.silverstep > summary .num {
+  color: var(--blue);
+}
+.steptitle {
+  flex: 1;
+  font-size: 15px;
+  font-weight: 650;
+}
+.stepbody {
+  padding: 0 20px 20px;
+  border-top: 1px solid var(--border);
+}
+.silverstep td {
+  white-space: pre;
+}
+.rulelist {
+  color: var(--muted);
+  padding-left: 20px;
+  margin: 16px 0;
+}
+.rulelist li {
+  margin-bottom: 6px;
+}
+.stagecounts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+  background: #f6f8fb;
+  padding: 12px;
+  border-radius: 6px;
+}
+.referenceheading {
+  display: flex;
+  gap: 7px;
+  align-items: center;
+  margin-top: 22px;
+  margin-bottom: 12px;
+  color: var(--blue);
+}
+.referenceheading h3 {
+  margin: 0;
+}
+h4 {
+  font-size: 13px;
+  margin: 18px 0 10px;
+}
+.snapshotgrid {
+  margin-bottom: 16px;
+}
+.snapshotgrid > div {
+  min-width: 0;
+}
+.jsonpreview {
+  padding: 14px;
+  background: #f6f8fb;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  font:
+    12px/1.6 ui-monospace,
+    SFMono-Regular,
+    Consolas,
+    monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 350px;
+  overflow: auto;
+  margin: 0;
+}
+.evidencedetails {
+  margin-top: 18px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+}
+.evidencedetails > summary {
+  color: var(--blue);
+  font-weight: 600;
+  cursor: pointer;
+  padding: 4px 0;
+}
+.match-evidence {
+  margin-top: 18px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.validationdetail {
+  white-space: normal;
+  min-width: 220px;
+  max-width: 450px;
+}
+@media (max-width: 620px) {
+  .silverstep > summary {
+    padding: 14px;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .silverstep > summary .pill {
+    margin-left: 33px;
+    order: 3;
+  }
+  .stepbody {
+    padding: 0 14px 14px;
+  }
+  .steptitle {
+    min-width: 180px;
+  }
+  .referencebanner {
+    font-size: 12px;
+  }
+}
+[aria-label="Canonical schema"] table {
+  table-layout: fixed;
+  white-space: normal;
+}
+[aria-label="Canonical schema"] th,
+[aria-label="Canonical schema"] td {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+[aria-label="Canonical schema"] th:nth-child(1) {
+  width: 20%;
+}
+[aria-label="Canonical schema"] th:nth-child(2) {
+  width: 14%;
+}
+[aria-label="Canonical schema"] th:nth-child(3) {
+  width: 16%;
+}
+[aria-label="Canonical schema"] th:nth-child(4) {
+  width: 28%;
+}
+[aria-label="Canonical schema"] th:nth-child(5) {
+  width: 22%;
+}
+summary:focus-visible {
+  outline: 3px solid #6e9eec;
+  outline-offset: 3px;
+}
+@media (max-width: 900px) {
+  [aria-label="Canonical schema"] table {
+    min-width: 760px;
+  }
+}

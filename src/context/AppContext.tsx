@@ -268,14 +268,7 @@ function useAppState() {
       execute(
         "Publishing Silver",
         async () => {
-          if (
-            !state.processing ||
-            state.processing.reviews.some((item) => !item.decision)
-          )
-            throw new Error(
-              "Complete processing and resolve all review cases first.",
-            );
-          await service.publishLayer();
+          await service.publishSilverResult(state.processing);
           return { silver: true, privacy: null, gold: false, chat: [] };
         },
         "Silver published. Continue to Gold privacy processing.",

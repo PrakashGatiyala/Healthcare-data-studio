@@ -23,13 +23,13 @@ For static hosting, configure a fallback to `index.html` for React Router paths 
 ## Demonstration walkthrough
 
 1. **Dashboard / Bronze:** click **Connect** on Salesforce (EHR), Oracle Siebel (Claims), and/or SAP (Pharmacy). Each simulated connection automatically discovers and checks its bundled extracts. Inspect the pre-ingestion matrix, file-level report and PAT-1001 patient preview, then click **Ingest valid data into Bronze**. Connecting every source is optional; failed extracts are excluded.
-2. **Silver:** click **Run processing**. Inspect calculated processing statistics, consolidated masters, source crosswalks and heuristic match scores. **Approve merge** joins a suggested identity pair; **Reject merge** keeps both records. You can undo a decision before publication. Resolve every queued case, then **Publish to Silver**.
+2. **Silver:** inspect the canonical source-record and patient-master schemas, then click **Run processing**. Open the five processing sections for executable rules, counts, Sarah’s before/after examples and complete input/output snapshots. Review quarantine records and identity evidence. **Approve merge** joins the candidate; **Reject merge** keeps both records; **Undo** rebuilds the provisional output. Check the pre-publication validation matrix, then **Publish to Silver** once every blocking check passes.
 3. **Gold:** select the three privacy steps and click **Run privacy processing**. Inspect an actual before/after example and demo validation results. All three steps must pass before **Publish to Gold**. The published dataset preview contains only allowlisted analytics fields.
 4. **Data lineage:** inspect connector provenance, accepted/excluded extracts, stage outputs and transformation details, then open Agent Studio.
 5. **Agent Studio:** automatically connects to published Gold data. Ask an example question to see locally calculated metrics, tables and charts. **View response lineage** opens the metric's transformation path and the original question. The page has no upload, attachment or dataset selector.
 6. **Recheck** replaces a connector’s previous checked data; **Disconnect** removes it. Both invalidate Bronze and all downstream publications. **Reset demo** disconnects all sources, clears data/results/conversations, cancels pending state updates and returns to Dashboard.
 
-The three valid connector extracts contain **26 source rows**: 8 EHR, 10 Claims and 8 Pharmacy. There is one exact duplicate claim and one suggested name conflict (Sarah Johnson / Sara Jonson). Approving that merge produces **8 patient masters**; rejecting it produces **9**. Both paths can publish successfully. These small files are real synthetic records, rather than the original prototype's fixed 50,000-row placeholder counts.
+The three valid connector extracts contain **26 source rows**: 8 EHR, 10 Claims and 8 Pharmacy. There is one exact duplicate claim and one suggested name conflict (Sarah Johnson / Sara Jonson). Approving that merge produces **8 patient masters**; rejecting it produces **9**. One invalid claim amount (CLM-008) is quarantined. The reconciliation is **26 input rows − 1 quarantined row − 1 duplicate = 24 retained source rows**. Patient-master counts are a different unit: **9 before review, 8 after approval, or 9 after rejection**. Both resolved review paths can publish successfully. These small files are real synthetic records, rather than the original prototype's fixed 50,000-row placeholder counts.
 
 ## Source connectors and pre-ingestion checks
 
@@ -49,21 +49,37 @@ The patient preview shows **PAT-1001** across EHR, Claims and Pharmacy: 1 EHR ro
 
 ## Connector extract formats
 
-- CSV with a nonempty, unique header row. Quoted commas, escaped quotes, multiline fields, UTF-8 BOM and CRLF are supported. Blank lines are ignored; malformed rows are rejected.
+- CSV with a nonempty, unique header row. Quoted commas, escaped quotes, multiline fields, UTF-8 BOM and CRLF are supported. Blank lines are ignored; malformed rows are rejected. Raw cell whitespace is retained until Silver performs cleansing, so the transformation evidence shows genuine before/after values.
 - JSON arrays of record objects, a single record object, or an object containing a `records` or `entry` array. Nested values can be previewed, but the demo transformation uses flat fields; it is not a FHIR resource parser.
-- The bundled extracts use a consistent `patient_id` across source systems for matching. Recognized fields include `patient_name`, `dob` (`YYYY-MM-DD`), `phone`, `email`, `diagnosis`, `practice`, `medication` and `dispense_date` (`YYYY-MM-DD`). Headers are case-insensitive and spaces/hyphens are converted to underscores. Common aliases are supported in `mockService.ts`.
-- Missing patient IDs are kept separate, never silently merged by name. Unknown fields remain visible in raw previews but are excluded from Gold.
+- The bundled extracts use a consistent `patient_id` across source systems for matching. Recognized fields include `patient_name`, `dob` (`YYYY-MM-DD`), `phone`, `email`, `diagnosis`, `practice`, `medication` and `dispense_date` (`YYYY-MM-DD`). Headers are matched case-insensitively with spaces/hyphens normalized for lookup. Salesforce aliases `Full_Name__c`, `Birth_Date__c` and `Email__c` map into the canonical fields. Actual mappings and raw values are recorded; the canonical schema tables describe the contract.
+- Missing patient IDs or source-native keys are quarantined, never inferred from a name. Unknown fields remain visible in raw previews but are excluded from Gold.
 - `public/sample-data/` contains the three valid CSVs, two intentional failure fixtures, and an additional valid JSON parsing example. The additional valid JSON example is not part of the connector manifests.
 
 ## Calculated values and simulations
 
 **Calculated from source inspection and records:** discovered/checked/valid/corrupted/unsupported counts, record counts, extract sizes, patient previews, exact duplicate counts, normalized rows, master counts after decisions, known sensitive-value counts, demo validation outcomes and Agent Studio aggregates.
 
-**Demonstration behavior:** Connections and source discovery use local fixture manifests and short delays. Bronze ingestion/publication are in-memory flags with a short delay. Silver uses simple exact ID matching, whitespace/header cleanup, exact row deduplication and heuristic name similarity. Candidate review is bounded to the first 500 masters and at most 20 non-overlapping cases; this is not an MDM system. Match confidence is not a clinical probability.
+**Demonstration behavior:** Connections and source discovery use local fixture manifests and short delays. Bronze ingestion/publication are in-memory flags with a short delay. Silver executes the documented deterministic rules locally and retains their intermediate results. These are realistic synthetic-data examples, not production MDM or clinical validation. Match confidence is heuristic, not a clinical probability.
 
 Gold excludes known direct identifiers, creates sequential demo patient tokens, generalizes birth dates into age bands and medication dates into months, and retains allowlisted diagnosis, practice, medication and source labels. Arbitrary fields are excluded, but retained free-text labels are not inspected for identifiers. These operations and checks do not certify privacy, consent or clinical suitability. Tokenization is not cryptographic or sufficient de-identification.
 
 The simulated agent uses local keyword rules, not an LLM. It calculates patient, diagnosis, practice and medication summaries against published Gold. Its therapy-switch example counts patients with multiple distinct dated medications across the entire dataset; it is explicitly labeled a proxy and does not claim a six-month clinical switch definition. Practice ownership is unavailable, so it does not infer independent practices. Unsupported questions and direct-identifier requests receive explanatory responses; the keyword block is a demo, not a production access-control mechanism.
+
+## Explainable Silver workflow
+
+The page starts with the canonical contract and uses one **Run processing** action. Each independently expandable step contains its actual input/output counts, rules, reference-patient evidence and paginated batch snapshots. Preprocessing opens initially. Before a run, the page describes rules but does not present examples as executed results.
+
+1. **Preprocessing:** map source aliases to canonical fields, preserving raw values, connector/feed, extract, native record key and the original row locator. EHR uses patient ID as its native key; Claims uses claim ID; Pharmacy uses Rx ID. Unmapped source columns stay in the raw snapshot.
+2. **Cleansing:** trim/collapse whitespace, uppercase patient IDs and diagnosis labels, lowercase emails, normalize supported phones and unambiguous year-first dates (`YYYY-MM-DD` or `YYYY/MM/DD`). Dates must be real calendar dates and not future. US 10-digit phones receive `+1`; explicit international numbers accept 8–15 digits. This is a formatting rule, not external phone verification. Known demo medication labels receive consistent casing, without inferring clinical equivalence. Claims require finite nonnegative amounts with at most two decimal places. Invalid required keys/types, dates, or amounts quarantine the row; invalid optional contacts become null with a warning.
+3. **Deduplication:** group by connector + feed + native key and compare normalized canonical payloads. Identical duplicates retain one input plus the eliminated row’s provenance. Conflicting payloads under the same key quarantine all versions. Different claim/Rx IDs remain separate events.
+4. **Identity matching:** shared IDs link automatically only where supplied DOBs do not conflict. Contradictory DOB clusters stay separate for review. Different IDs with normalized name edit similarity of at least 75/100 enter the review queue; equal supplied DOB adds 10 points, capped at 99. This score never causes an automatic different-ID merge. Matching uses every master in the small synthetic batch.
+5. **Survivorship:** valid demographics/contact values prefer EHR, then Claims, then Pharmacy. Native record IDs break ties within a source; connector/extract/row locators provide stable final tie-breakers. No recency is inferred. Each selected field records all candidates, the winning source row and the rule. Distinct diagnosis/practice labels, claims and medication events retain their source provenance. Approved merges preserve the EHR-anchored patient identifier and all accepted aliases.
+
+**Sarah throughout the pipeline:** Salesforce supplies a padded name, year-first slash DOB, formatted phone, uppercase email and lowercase diagnosis. Claims supplies uppercase name and conflicting contact values; Pharmacy supplies medication formatting differences and Sara Jonson/PAT-1099 with matching DOB but an invalid optional email. Sarah’s primary EHR/Claims/Pharmacy rows and the unmerged identity candidate remain inspectable independently. The duplicate CLM-009 payloads are shown side by side. Approval produces Sarah Johnson/PAT-1001 with both patient IDs, two distinct claims and three distinct medication events; EHR contact values win. Rejection keeps PAT-1099 separate. Undo restores the original pending candidate, without mutating the snapshots.
+
+**Publication validation:** the matrix shows severity, checked population, issue count, disposition and impact. It covers canonical required fields, dates, amounts, conflicting duplicate keys, retained-key uniqueness, optional fields, identity decisions, master IDs, provenance and source-row reconciliation. Quarantined failures and optional warnings do not block valid output. Pending identity reviews, inconsistent review decisions, missing output masters, broken provenance or count mismatches do block publication. The same validation is recomputed by the service publication action, independently of the button state.
+
+Intermediate canonical/cleansed/retained rows, field changes, duplicate decisions, quarantine reasons, base identity groups, survivor evidence and validation results live in Context across navigation. Approve/Reject/Undo rebuild masters and validation from retained source rows, so connector order cannot determine field winners. A source recheck/disconnect or reset invalidates the complete audit trail along with downstream publication. Gold continues to use the published master fields; claims and row-level audit data do not enter the aggregate agent payload.
 
 ## State and backend readiness
 
@@ -91,7 +107,7 @@ healthcare_data_studio.html Original reference, unchanged
 ## Validation
 
 ```bash
-npm test          # Connector parsing, count reconciliation, errors and downstream data tests
+npm test          # Connectors, Silver rules/evidence, validation gates, review decisions and downstream data
 npm run build     # TypeScript check and production bundle
 ```
 
