@@ -306,14 +306,8 @@ function useAppState() {
       execute(
         "Publishing Gold",
         async () => {
-          if (
-            !state.privacy ||
-            state.privacy.validations.some((check) => !check.passed)
-          )
-            throw new Error(
-              "Run all three privacy steps and pass the demo validation checks first.",
-            );
-          await service.publishLayer();
+          if (!state.silver) throw new Error("Publish Silver first.");
+          await service.publishGoldResult(state.privacy);
           return { gold: true };
         },
         "Gold published. Agent Studio is now connected.",

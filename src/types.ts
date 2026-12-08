@@ -203,10 +203,61 @@ export interface GoldRecord {
 }
 export interface PrivacyResult {
   records: GoldRecord[];
+  processedAt: string;
+  inputSnapshots: MasterRecord[];
+  findings: PrivacyFinding[];
+  transformations: PrivacyTransformation[];
+  intermediate: {
+    masterId: string;
+    record: Omit<GoldRecord, "patient_token">;
+  }[];
+  tokenMappings: {
+    masterId: string;
+    patientId: string;
+    patientIds: string[];
+    token: string;
+  }[];
+  stages: PrivacyStage[];
   sensitiveValues: number;
   removedValues: number;
+  datesGeneralized: number;
   options: PrivacyOptions;
-  validations: { label: string; passed: boolean }[];
+  validations: PrivacyValidation[];
+}
+export interface PrivacyFinding {
+  masterId: string;
+  path: string;
+  value: string | number | boolean;
+  classification:
+    | "Direct identifier"
+    | "Quasi-identifier"
+    | "Clinical/financial"
+    | "Operational metadata";
+  action: "exclude" | "generalize" | "retain" | "replace";
+  targetPath: string | null;
+  reason: string;
+}
+export interface PrivacyTransformation extends PrivacyFinding {
+  after: unknown;
+}
+export interface PrivacyStage {
+  id: keyof PrivacyOptions;
+  title: string;
+  rules: string[];
+  status: "complete" | "skipped" | "blocked";
+  inputCount: number;
+  outputCount: number;
+  inputUnit: string;
+  outputUnit: string;
+}
+export interface PrivacyValidation {
+  id: string;
+  label: string;
+  passed: boolean;
+  checked: number;
+  issues: number;
+  severity: "blocking" | "warning";
+  impact: string;
 }
 export interface AnalyticsResult {
   text: string;

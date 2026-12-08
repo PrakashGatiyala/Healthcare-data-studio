@@ -1259,3 +1259,30 @@ summary:focus-visible {
     min-width: 760px;
   }
 }
+
+/* Gold evidence uses the same expandable processing sections as Silver. */
+.evidencefilter {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--muted);
+  margin: 16px 0;
+  max-width: 480px;
+}
+.evidencefilter input {
+  width: 100%;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  padding: 10px 12px;
+  background: white;
+  color: var(--ink);
+}
+.internalevidence {
+  border-color: #ae8934;
+  background: #fff7e7;
+  color: #78591d;
+}
+.goldstep .stagecounts {
+  margin-top: 16px;
+}

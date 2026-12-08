@@ -22,6 +22,9 @@ import type {
   MasterRecord,
   PrivacyOptions,
   PrivacyResult,
+  PrivacyFinding,
+  PrivacyTransformation,
+  PrivacyValidation,
   ProcessingResult,
   SourceFile,
 } from "../types";
@@ -1355,11 +1358,49 @@ export async function processSilver(
   return applyReviews(result);
 }
 
-function ageBand(dob: string) {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(dob)) return "Unknown";
-  const birth = new Date(`${dob}T00:00:00Z`);
-  const now = new Date();
-  if (!Number.isFinite(birth.getTime()) || birth > now) return "Unknown";
+export const GOLD_STEPS = [
+  {
+    id: "identify" as const,
+    title: "Sensitive data identification",
+    rules: [
+      "Inspect populated scalar fields throughout each published Silver master, including nested claims, events, ID aliases and provenance arrays.",
+      "Classify every field path and record its actual value, intended treatment, target field and reason. Empty fields are not counted.",
+      "Counts describe field occurrences, not distinct values or patients. The same ID at multiple paths counts multiple times. Retained clinical text is not inspected for embedded identifiers.",
+    ],
+  },
+  {
+    id: "deidentify" as const,
+    title: "De-identification",
+    rules: [
+      "Build a new analytics record from an explicit allowlist. Exclude names, phones, emails, original/alias/master IDs, native claim/Rx IDs and source row locators.",
+      "Calculate age bands on the captured processing date; convert exact medication-event dates to months. Keep diagnosis, practice, medication and source-feed summaries.",
+      "Keep Silver and audit evidence unchanged. Missing or invalid DOB becomes Unknown with a warning; invalid medication dates block publication. This is not certified de-identification.",
+    ],
+  },
+  {
+    id: "tokenize" as const,
+    title: "Patient tokenization",
+    rules: [
+      "Sort the published patient masters by master ID and assign PTK-000001, PTK-000002, and so on: exactly one token for each master, without further identity merges.",
+      "Keep master-to-token and original-ID mappings in the internal evidence view only. Add only patient_token to the allowlisted analytics record.",
+      "Sequential tokens are deterministic within the same input batch, non-cryptographic and not persistent across dataset changes. No token vault exists; tokenization alone does not establish anonymity.",
+    ],
+  },
+];
+
+function privacyDate(value: string, processedAt: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const date = new Date(`${value}T00:00:00Z`);
+  return (
+    Number.isFinite(date.getTime()) &&
+    date.toISOString().slice(0, 10) === value &&
+    value <= processedAt.slice(0, 10)
+  );
+}
+export function goldAgeBand(dob: string, processedAt: string): string {
+  if (!privacyDate(dob, processedAt)) return "Unknown";
+  const birth = new Date(`${dob}T00:00:00Z`),
+    now = new Date(processedAt);
   let age = now.getUTCFullYear() - birth.getUTCFullYear();
   if (
     now.getUTCMonth() < birth.getUTCMonth() ||
@@ -1378,70 +1419,539 @@ function ageBand(dob: string) {
           ? "50–64"
           : "65+";
 }
+function privacyProjection(
+  row: MasterRecord,
+  processedAt: string,
+): Omit<GoldRecord, "patient_token"> {
+  return {
+    age_band: goldAgeBand(row.dob, processedAt),
+    diagnoses: [...row.diagnosis],
+    practices: [...row.practices],
+    medications: [...row.medications],
+    medication_events: row.events.map((event) => ({
+      medication: event.medication,
+      month: privacyDate(event.date, processedAt) ? event.date.slice(0, 7) : "",
+    })),
+    sources: [...row.sources],
+  };
+}
+function fieldPrivacyPolicy(
+  path: string,
+): Omit<PrivacyFinding, "masterId" | "path" | "value"> {
+  const general = path.replace(/\[\d+\]/g, "[]");
+  if (general === "patientId")
+    return {
+      classification: "Direct identifier",
+      action: "replace",
+      targetPath: "patient_token",
+      reason:
+        "Remove the surviving source patient ID; assign a demonstration token in the next step.",
+    };
+  if (
+    [
+      "id",
+      "name",
+      "phone",
+      "email",
+      "patientIds[]",
+      "claims[].id",
+      "events[].id",
+      "sourceRecords[]",
+      "canonicalRowIds[]",
+      "claims[].provenance[]",
+      "events[].provenance[]",
+    ].includes(general)
+  ) {
+    return {
+      classification: "Direct identifier",
+      action: "exclude",
+      targetPath: null,
+      reason:
+        "An identity or source-trace identifier is internal to the workspace and excluded from Gold.",
+    };
+  }
+  if (general === "dob")
+    return {
+      classification: "Quasi-identifier",
+      action: "generalize",
+      targetPath: "age_band",
+      reason:
+        "Replace exact DOB with an age band calculated at this run's processing date.",
+    };
+  if (general === "events[].date")
+    return {
+      classification: "Quasi-identifier",
+      action: "generalize",
+      targetPath: path
+        .replace("events[", "medication_events[")
+        .replace(/\.date$/, ".month"),
+      reason:
+        "Replace the exact dispense date with YYYY-MM; a valid source date is required.",
+    };
+  if (general === "practices[]")
+    return {
+      classification: "Quasi-identifier",
+      action: "retain",
+      targetPath: path,
+      reason:
+        "Keep the approved practice label for aggregate attribution; no claim of anonymity is made.",
+    };
+  if (["diagnosis[]", "medications[]", "events[].medication"].includes(general))
+    return {
+      classification: "Clinical/financial",
+      action: "retain",
+      targetPath: path
+        .replace(/^diagnosis\[/, "diagnoses[")
+        .replace(/^events\[/, "medication_events["),
+      reason:
+        "Retain the approved clinical label for aggregate analytics. Embedded identifiers in free text are not inspected.",
+    };
+  if (general.startsWith("claims[]."))
+    return {
+      classification:
+        general === "claims[].practice"
+          ? "Quasi-identifier"
+          : "Clinical/financial",
+      action: "exclude",
+      targetPath: null,
+      reason:
+        "Detailed claims are outside the Gold contract; approved diagnosis/practice summary arrays are handled separately.",
+    };
+  if (general === "sources[]")
+    return {
+      classification: "Operational metadata",
+      action: "retain",
+      targetPath: path,
+      reason:
+        "Retain only the feed label (EHR, Claims or Pharmacy), not its record-level provenance.",
+    };
+  return {
+    classification: "Operational metadata",
+    action: "exclude",
+    targetPath: null,
+    reason:
+      "Internal or unmapped metadata is outside the explicit Gold output allowlist.",
+  };
+}
+function inspectPrivacyFields(row: MasterRecord): PrivacyFinding[] {
+  const findings: PrivacyFinding[] = [];
+  function walk(value: unknown, path: string) {
+    if (Array.isArray(value)) {
+      value.forEach((item, index) => walk(item, `${path}[${index}]`));
+      return;
+    }
+    if (value && typeof value === "object") {
+      Object.entries(value).forEach(([key, item]) =>
+        walk(item, path ? `${path}.${key}` : key),
+      );
+      return;
+    }
+    if (
+      value === null ||
+      value === undefined ||
+      (typeof value === "string" && !value.trim())
+    )
+      return;
+    if (
+      typeof value === "string" ||
+      typeof value === "number" ||
+      typeof value === "boolean"
+    )
+      findings.push({
+        masterId: row.id,
+        path,
+        value,
+        ...fieldPrivacyPolicy(path),
+      });
+  }
+  walk(row, "");
+  return findings;
+}
+function fieldAtPath(record: unknown, path: string): unknown {
+  return path
+    .replace(/\[(\d+)\]/g, ".$1")
+    .split(".")
+    .reduce<unknown>(
+      (value, key) =>
+        value && typeof value === "object"
+          ? (value as Record<string, unknown>)[key]
+          : undefined,
+      record,
+    );
+}
+
+export function validateGold(result: PrivacyResult): PrivacyValidation[] {
+  const snapshots = result.inputSnapshots;
+  const check = (
+    id: string,
+    label: string,
+    checked: number,
+    issues: number,
+    impact: string,
+    severity: PrivacyValidation["severity"] = "blocking",
+  ): PrivacyValidation => ({
+    id,
+    label,
+    checked,
+    issues,
+    severity,
+    passed: severity === "warning" || issues === 0,
+    impact,
+  });
+  const stagesIncomplete = GOLD_STEPS.filter(
+    (step) =>
+      !result.options[step.id] ||
+      result.stages.find((stage) => stage.id === step.id)?.status !==
+        "complete",
+  ).length;
+  const allowedKeys = [
+    "patient_token",
+    "age_band",
+    "diagnoses",
+    "practices",
+    "medications",
+    "medication_events",
+    "sources",
+  ].sort();
+  const validOutputShape = (record: GoldRecord) =>
+    JSON.stringify(Object.keys(record).sort()) ===
+      JSON.stringify(allowedKeys) &&
+    [
+      record.diagnoses,
+      record.practices,
+      record.medications,
+      record.sources,
+    ].every(
+      (values) =>
+        Array.isArray(values) &&
+        values.every((value) => typeof value === "string"),
+    ) &&
+    Array.isArray(record.medication_events) &&
+    record.medication_events.every(
+      (event) =>
+        event &&
+        typeof event === "object" &&
+        JSON.stringify(Object.keys(event).sort()) ===
+          JSON.stringify(["medication", "month"]) &&
+        typeof event.medication === "string" &&
+        typeof event.month === "string",
+    );
+  const forbidden = new Set([
+    "name",
+    "patientId",
+    "patientIds",
+    "id",
+    "phone",
+    "email",
+    "dob",
+    "sourceRecords",
+    "canonicalRowIds",
+    "provenance",
+    "claims",
+    "masterId",
+    "tokenMappings",
+  ]);
+  const hasForbidden = (value: unknown): boolean =>
+    !!value &&
+    typeof value === "object" &&
+    (Array.isArray(value)
+      ? value.some(hasForbidden)
+      : Object.entries(value).some(
+          ([key, child]) => forbidden.has(key) || hasForbidden(child),
+        ));
+  const tokenValues = result.records.map((record) => record.patient_token);
+  const invalidTokens =
+    tokenValues.filter(
+      (token) => typeof token !== "string" || !/^PTK-\d{6,}$/.test(token),
+    ).length +
+    tokenValues.length -
+    new Set(tokenValues).size;
+  const bandValues = new Set([
+    "0–17",
+    "18–34",
+    "35–49",
+    "50–64",
+    "65+",
+    "Unknown",
+  ]);
+  const dateIssues = result.records.filter(
+    (record) =>
+      !bandValues.has(record.age_band) ||
+      !Array.isArray(record.medication_events) ||
+      record.medication_events.some(
+        (event) => !/^\d{4}-(0[1-9]|1[0-2])$/.test(event.month),
+      ),
+  ).length;
+  const missingAges = snapshots.filter(
+    (record) => goldAgeBand(record.dob, result.processedAt) === "Unknown",
+  ).length;
+  const sorted = [...snapshots].sort((a, b) => a.id.localeCompare(b.id));
+  const mappingsIncorrect = sorted.filter((source, index) => {
+    const token = `PTK-${String(index + 1).padStart(6, "0")}`;
+    const mapping = result.tokenMappings.find(
+      (item) => item.masterId === source.id,
+    );
+    return (
+      !mapping ||
+      mapping.token !== token ||
+      mapping.patientId !== source.patientId ||
+      JSON.stringify(mapping.patientIds) !==
+        JSON.stringify(source.patientIds) ||
+      result.records[index]?.patient_token !== token
+    );
+  }).length;
+  const outputMismatch = sorted.filter(
+    (source, index) =>
+      JSON.stringify(result.records[index]) !==
+      JSON.stringify({
+        ...privacyProjection(source, result.processedAt),
+        patient_token: `PTK-${String(index + 1).padStart(6, "0")}`,
+      }),
+  ).length;
+  const expectedFindings = sorted.flatMap(inspectPrivacyFields);
+  const findingKey = (row: PrivacyFinding) => `${row.masterId}:${row.path}`;
+  const actualFindings = new Map(
+    result.findings.map((row) => [findingKey(row), row]),
+  );
+  const actualTreatments = new Map(
+    result.transformations.map((row) => [findingKey(row), row]),
+  );
+  const expectedProjections = new Map(
+    sorted.map((row) => [row.id, privacyProjection(row, result.processedAt)]),
+  );
+  const evidenceIssues =
+    expectedFindings.filter((expected) => {
+      const found = actualFindings.get(findingKey(expected));
+      const treatment = actualTreatments.get(findingKey(expected));
+      const after =
+        expected.action === "exclude" || expected.action === "replace"
+          ? null
+          : (fieldAtPath(
+              expectedProjections.get(expected.masterId),
+              expected.targetPath!,
+            ) ?? null);
+      return (
+        !found ||
+        JSON.stringify(found) !== JSON.stringify(expected) ||
+        !treatment ||
+        JSON.stringify(treatment) !== JSON.stringify({ ...expected, after })
+      );
+    }).length +
+    Math.abs(result.findings.length - expectedFindings.length) +
+    Math.abs(result.transformations.length - expectedFindings.length) +
+    sorted.filter(
+      (row) =>
+        JSON.stringify(
+          result.intermediate.find((item) => item.masterId === row.id)?.record,
+        ) !== JSON.stringify(expectedProjections.get(row.id)),
+    ).length;
+  const reconciled =
+    snapshots.length > 0 &&
+    new Set(snapshots.map((row) => row.id)).size === snapshots.length &&
+    result.records.length === snapshots.length &&
+    result.intermediate.length === snapshots.length &&
+    result.tokenMappings.length === snapshots.length;
+  return [
+    check(
+      "steps",
+      "All three privacy steps completed",
+      3,
+      stagesIncomplete,
+      stagesIncomplete
+        ? "Skipped or blocked steps prevent publication. Select all three steps and rerun."
+        : "All required steps executed in order.",
+    ),
+    check(
+      "allowlist",
+      "Gold record and nested-event allowlists",
+      result.records.length,
+      result.records.filter((record) => !validOutputShape(record)).length,
+      "Only the documented analytics fields and medication/month event pairs are permitted.",
+    ),
+    check(
+      "identifiers",
+      "Explicit identity and trace fields excluded",
+      result.records.length,
+      result.records.filter(hasForbidden).length,
+      "Original IDs, contacts, DOB, claim/Rx IDs, source locators and internal token mappings must stay outside Gold.",
+    ),
+    check(
+      "dates",
+      "Age-band and medication-month representations",
+      result.records.length,
+      dateIssues,
+      "Age bands must use the defined categories and medication months must be valid YYYY-MM values.",
+    ),
+    check(
+      "tokens",
+      "Nonempty unique demonstration tokens",
+      result.records.length,
+      invalidTokens,
+      "Each output record requires a unique sequential PTK token.",
+    ),
+    check(
+      "mapping",
+      "Exactly one ordered token per Silver master",
+      snapshots.length,
+      mappingsIncorrect +
+        Math.abs(result.tokenMappings.length - snapshots.length),
+      "The internal mapping must cover each published master once and agree with output ordering.",
+    ),
+    check(
+      "projection",
+      "Output agrees with recorded Silver inputs and rules",
+      snapshots.length,
+      outputMismatch,
+      "Recalculate the allowlisted projection using this run's captured processing date.",
+    ),
+    check(
+      "evidence",
+      "Field inspection and transformation evidence is complete",
+      expectedFindings.length,
+      evidenceIssues,
+      "Every populated source path must match its classification, treatment and intermediate output; internal evidence remains separate from Gold.",
+    ),
+    check(
+      "reconciliation",
+      "Silver, intermediate, token and Gold counts reconcile",
+      snapshots.length,
+      Number(!reconciled),
+      `${snapshots.length} input masters → ${result.intermediate.length} intermediate records → ${result.tokenMappings.length} mappings → ${result.records.length} Gold records. No new identity merges occur here.`,
+    ),
+    check(
+      "unknown-age",
+      "Missing or invalid DOB represented as Unknown",
+      snapshots.length,
+      missingAges,
+      missingAges
+        ? `${missingAges} masters have no usable age band; Unknown is retained without guessing an age.`
+        : "Every master has a usable DOB for age-band generalization.",
+      "warning",
+    ),
+  ];
+}
+export function canPublishGold(result: PrivacyResult | null): boolean {
+  return (
+    !!result &&
+    result.records.length > 0 &&
+    validateGold(result).every((check) => check.passed)
+  );
+}
+export async function publishGoldResult(result: PrivacyResult | null) {
+  if (!canPublishGold(result))
+    throw new Error(
+      "Complete all three privacy steps and resolve blocking Gold validation failures before publication.",
+    );
+  await delay();
+}
 
 export async function processPrivacy(
   records: MasterRecord[],
   options: PrivacyOptions,
+  asOf: Date = new Date(),
 ): Promise<PrivacyResult> {
+  const processedAt = asOf.toISOString();
   await delay();
-  const sensitiveValues = records.reduce(
-    (sum, row) =>
-      sum +
-      [
-        row.name,
-        row.patientId === "Unspecified" ? "" : row.patientId,
-        row.dob,
-        row.phone,
-        row.email,
-      ].filter(Boolean).length,
-    0,
+  const inputSnapshots = structuredClone(records).sort((a, b) =>
+    a.id.localeCompare(b.id),
   );
-  const goldRecords = records.map((row, index): GoldRecord => ({
-    // Sequential demo tokens are deliberately not a production tokenization scheme.
-    patient_token: options.tokenize
-      ? `PTK-${String(index + 1).padStart(6, "0")}`
-      : "",
-    age_band: options.deidentify
-      ? ageBand(row.dob)
-      : "Pending de-identification",
-    diagnoses: row.diagnosis,
-    practices: row.practices,
-    medications: row.medications,
-    medication_events: row.events
-      .filter((event) => /^\d{4}-\d{2}-\d{2}$/.test(event.date))
-      .map((event) => ({
-        medication: event.medication,
-        month: event.date.slice(0, 7),
-      })),
-    sources: row.sources,
+  const identified = options.identify;
+  const deidentified = identified && options.deidentify;
+  const tokenized = deidentified && options.tokenize;
+  const findings = identified
+    ? inputSnapshots.flatMap(inspectPrivacyFields)
+    : [];
+  const intermediate = deidentified
+    ? inputSnapshots.map((row) => ({
+        masterId: row.id,
+        record: privacyProjection(row, processedAt),
+      }))
+    : [];
+  const byMaster = new Map(
+    intermediate.map((row) => [row.masterId, row.record]),
+  );
+  const transformations: PrivacyTransformation[] = deidentified
+    ? findings.map((finding) => ({
+        ...finding,
+        after:
+          finding.action === "exclude" || finding.action === "replace"
+            ? null
+            : (fieldAtPath(
+                byMaster.get(finding.masterId),
+                finding.targetPath!,
+              ) ?? null),
+      }))
+    : [];
+  const tokenMappings = tokenized
+    ? inputSnapshots.map((row, index) => ({
+        masterId: row.id,
+        patientId: row.patientId,
+        patientIds: [...row.patientIds],
+        token: `PTK-${String(index + 1).padStart(6, "0")}`,
+      }))
+    : [];
+  const goldRecords = tokenMappings.map((mapping): GoldRecord => ({
+    ...structuredClone(byMaster.get(mapping.masterId)!),
+    patient_token: mapping.token,
   }));
-  return {
-    records: goldRecords,
-    sensitiveValues: options.identify ? sensitiveValues : 0,
-    removedValues: options.deidentify ? sensitiveValues : 0,
-    options: { ...options },
-    validations: [
-      {
-        label: "Sensitive-field identification selected",
-        passed: options.identify,
-      },
-      {
-        label: "Direct identifiers excluded; dates generalized",
-        passed: options.deidentify,
-      },
-      {
-        label: "Every patient has a unique demo token",
-        passed:
-          options.tokenize &&
-          new Set(goldRecords.map((row) => row.patient_token)).size ===
-            records.length,
-      },
-      {
-        label: "Output row count matches approved Silver",
-        passed: goldRecords.length === records.length && records.length > 0,
-      },
-    ],
+  const completed = {
+    identify: identified,
+    deidentify: deidentified,
+    tokenize: tokenized,
   };
+  const result: PrivacyResult = {
+    records: goldRecords,
+    processedAt,
+    inputSnapshots,
+    findings,
+    transformations,
+    intermediate,
+    tokenMappings,
+    stages: GOLD_STEPS.map((step) => ({
+      ...step,
+      status: !options[step.id]
+        ? "skipped"
+        : completed[step.id]
+          ? "complete"
+          : "blocked",
+      inputCount:
+        step.id === "identify"
+          ? inputSnapshots.length
+          : step.id === "deidentify"
+            ? identified
+              ? inputSnapshots.length
+              : 0
+            : intermediate.length,
+      outputCount: completed[step.id] ? inputSnapshots.length : 0,
+      inputUnit:
+        step.id === "identify"
+          ? "Silver masters"
+          : step.id === "deidentify"
+            ? "classified masters"
+            : "analytics records",
+      outputUnit:
+        step.id === "identify"
+          ? "classified masters"
+          : step.id === "deidentify"
+            ? "analytics records"
+            : "tokenized Gold records",
+    })),
+    sensitiveValues: findings.filter(
+      (finding) => finding.classification !== "Operational metadata",
+    ).length,
+    removedValues: transformations.filter(
+      (item) =>
+        item.classification === "Direct identifier" &&
+        (item.action === "exclude" || item.action === "replace"),
+    ).length,
+    datesGeneralized: transformations.filter(
+      (item) =>
+        item.action === "generalize" && item.after && item.after !== "Unknown",
+    ).length,
+    options: { ...options },
+    validations: [],
+  };
+  return { ...result, validations: validateGold(result) };
 }
 
 export async function publishLayer() {

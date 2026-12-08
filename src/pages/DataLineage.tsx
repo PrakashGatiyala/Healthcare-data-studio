@@ -172,8 +172,9 @@ export default function DataLineage() {
               Stage: "Gold",
               Input: state.silver ? result!.records.length : "—",
               Output: state.gold ? state.privacy!.records.length : "—",
-              Transformation:
-                "Known identifier exclusion; DOB → age band; demo tokens",
+              Transformation: state.privacy
+                ? `${state.privacy.findings.length} populated fields classified; ${state.privacy.removedValues} direct identifier values excluded/replaced; ${state.privacy.datesGeneralized} dates generalized; ${state.privacy.tokenMappings.length} sequential tokens; ${state.privacy.stages.map((stage) => `${stage.title}: ${stage.status}`).join("; ")}`
+                : "Full-master field classification; allowlisted projection; dates generalized; internal token mapping excluded from Gold",
               Status: state.gold
                 ? "Published"
                 : state.privacy
