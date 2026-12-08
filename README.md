@@ -1,6 +1,6 @@
 # HealthData Studio
 
-A minimal React + TypeScript conversion of `healthcare_data_studio.html`. The original HTML is retained as the design reference. The application reuses its CSS, five-page workflow, navy sidebar, typography, cards, tables and responsive layouts, with Lucide icons.
+A minimal React + TypeScript conversion of `healthcare_data_studio.html`. The original HTML is retained as the design reference. The application reuses its CSS, four-stage navigation, navy sidebar, typography, cards, tables and responsive layouts, with Lucide icons.
 
 ## Run locally
 
@@ -25,8 +25,8 @@ For static hosting, configure a fallback to `index.html` for React Router paths 
 1. **Dashboard / Bronze:** click **Connect** on Salesforce (EHR), Oracle Siebel (Claims), and/or SAP (Pharmacy). Each simulated connection automatically discovers and checks its bundled extracts. Inspect the pre-ingestion matrix, file-level report and PAT-1001 patient preview, then click **Ingest valid data into Bronze**. Connecting every source is optional; failed extracts are excluded.
 2. **Silver:** inspect the canonical source-record and patient-master schemas, then click **Run processing**. Open the five processing sections for executable rules, counts, Sarah’s before/after examples and complete input/output snapshots. Review quarantine records and identity evidence. **Approve merge** joins the candidate; **Reject merge** keeps both records; **Undo** rebuilds the provisional output. Check the pre-publication validation matrix, then **Publish to Silver** once every blocking check passes.
 3. **Gold:** review the published Silver summary and Sarah reference, select the three privacy steps and click **Run privacy processing**. Open **Sensitive data identification**, **De-identification** and **Patient tokenization** to inspect actual classifications, field treatments, intermediate records and internal token mappings. The validation matrix must pass before **Publish to Gold**. The candidate/published dataset preview contains only allowlisted analytics fields.
-4. **Data lineage:** inspect connector provenance, accepted/excluded extracts, stage outputs and transformation details, then open Agent Studio.
-5. **Agent Studio:** automatically connects to published Gold data. Ask an example question to see locally calculated metrics, tables and charts. **View response lineage** opens the metric's transformation path and the original question. The page has no upload, attachment or dataset selector.
+4. **Data lineage:** inspect provenance and stage evidence. After publishing Gold, select a curated change and run **Preview impact** to compare source-to-KPI paths, values and dependencies. Select a KPI to inspect its field lineage.
+5. **Floating analytics agent:** use the bottom-right launcher on any page. Ask workflow questions immediately or dataset questions after Gold publication. The right-side chat supports free-form questions, contextual follow-ups, minimize and expand; mobile uses a full-screen dialog. **View response lineage** minimizes chat and focuses its KPI. Conversation and draft text survive navigation.
 6. **Recheck** replaces a connector’s previous checked data; **Disconnect** removes it. Both invalidate Bronze and all downstream publications. **Reset demo** disconnects all sources, clears data/results/conversations, cancels pending state updates and returns to Dashboard.
 
 The three valid connector extracts contain **26 source rows**: 8 EHR, 10 Claims and 8 Pharmacy. There is one exact duplicate claim and one suggested name conflict (Sarah Johnson / Sara Jonson). Approving that merge produces **8 patient masters**; rejecting it produces **9**. One invalid claim amount (CLM-008) is quarantined. The reconciliation is **26 input rows − 1 quarantined row − 1 duplicate = 24 retained source rows**. Patient-master counts are a different unit: **9 before review, 8 after approval, or 9 after rejection**. Both resolved review paths can publish successfully. These small files are real synthetic records, rather than the original prototype's fixed 50,000-row placeholder counts.
@@ -57,7 +57,7 @@ The patient preview shows **PAT-1001** across EHR, Claims and Pharmacy: 1 EHR ro
 
 ## Calculated values and simulations
 
-**Calculated from source inspection and records:** discovered/checked/valid/corrupted/unsupported counts, record counts, extract sizes, patient previews, exact duplicate counts, normalized rows, master counts after decisions, full-master sensitive-field occurrence counts, excluded identifier values, generalized dates, tokens, validation outcomes and Agent Studio aggregates.
+**Calculated from source inspection and records:** discovered/checked/valid/corrupted/unsupported counts, record counts, extract sizes, patient previews, exact duplicate counts, normalized rows, master counts after decisions, full-master sensitive-field occurrence counts, excluded identifier values, generalized dates, tokens, validation outcomes and analytics-agent aggregates.
 
 **Demonstration behavior:** Connections and source discovery use local fixture manifests and short delays. Bronze ingestion/publication are in-memory flags with a short delay. Silver executes the documented deterministic rules locally and retains their intermediate results. These are realistic synthetic-data examples, not production MDM or clinical validation. Match confidence is heuristic, not a clinical probability.
 
@@ -97,11 +97,31 @@ The switches retain their existing behavior of invalidating previous privacy res
 
 **Validation:** recompute step completion, exact output/nested-event allowlists, excluded identifier/trace fields, valid age/month categories, nonempty unique tokens, one ordered mapping per master, source-to-output projection agreement and input/intermediate/mapping/output reconciliation. Unknown ages are warnings; skipped/blocked steps, empty input, schema leaks, invalid month values or mismatches block publication in both the UI and service action. Stored pass labels alone never authorize publication.
 
-**Internal evidence boundary:** input snapshots, classifications, original values and token mappings remain in `PrivacyResult` audit fields in browser memory. Only `PrivacyResult.records` is the Gold dataset used by Agent Studio; its `GoldRecord` interface is unchanged. Source IDs and mappings never enter those records. Inputs and intermediate/output arrays are copied, so processing does not mutate Silver. Navigation retains the audit; reset, source changes and privacy-option changes clear it with downstream publication. These are synthetic-data formatting and policy demonstrations, not production de-identification, privacy certification or proof of anonymity. Retained clinical labels are not scanned for embedded identifiers.
+**Internal evidence boundary:** input snapshots, classifications, original values and token mappings remain in `PrivacyResult` audit fields in browser memory. Only `PrivacyResult.records` is the Gold dataset used by the analytics agent; its `GoldRecord` interface is unchanged. Source IDs and mappings never enter those records. Inputs and intermediate/output arrays are copied, so processing does not mutate Silver. Navigation retains the audit; reset, source changes and privacy-option changes clear it with downstream publication. These are synthetic-data formatting and policy demonstrations, not production de-identification, privacy certification or proof of anonymity. Retained clinical labels are not scanned for embedded identifiers.
+
+## Lineage change-impact previews
+
+Publish Gold, select one scenario and click **Preview impact**. Supported scenarios remove a selected connector, reverse Sarah/PAT-1001 and Sara/PAT-1099’s resolved identity decision, correct Sarah’s E11.9 diagnosis to I10 in all associated EHR/Claims rows (including duplicate copies), or correct Pharmacy RX-002 from Semaglutide to Metformin. A missing source, event, diagnosis or review makes the scenario unavailable with a reason. Previews cannot be applied to the live workspace and are not a change-history feature.
+
+The service copies the checked extracts, reruns the existing Silver rules, carries applicable stewardship decisions using patient ID/DOB/normalized-name evidence rather than generated master IDs, and runs Gold with the original privacy processing date. A new unresolved review or blocking validation failure prevents projected Gold KPIs; the published baseline remains available. Token assignment may change as the projected batch changes. Token values do not affect KPI calculations, and internal mappings are never passed to chat.
+
+The graph highlights the stages that must be recomputed, with baseline/projected counts and row reconciliation. A Silver review change leaves Sources and Bronze unchanged. KPI cards distinguish **Value changed**, **Affected inputs; value unchanged** and **Unaffected**, using text and icons as well as color. Affected status describes dependency exposure, not a claim that the number changed. All KPIs remain visible; selecting one shows its source fields, Silver rules and Gold formula. Expand evidence to inspect actual source-field changes and diagnosis, practice, medication and source-coverage comparisons.
+
+Shared KPI calculations cover patient masters, represented feeds, unique diabetes patients (any E10–E14 diagnosis), distinct practices, patients with medications, patients with multiple case-insensitive dated medication labels, and the therapy-switch demo proxy. Cohort/category counts can overlap. Missing denominators produce `N/A`; rate deltas use percentage points. The default approved batch has 8 masters and a 40.0% proxy; reversing the merge gives 9 and 33.3%. Correcting RX-002 gives a 20.0% proxy. Correcting Sarah’s diagnosis reduces the diabetes cohort by one without changing the patient count.
+
+## Floating local Q&A
+
+The agent is a shared chat window, not a workflow tab. Minimize/close preserves its conversation and draft; expand opens a larger dialog. Keyboard controls include Escape to close, restored launcher focus, and focus trapping in expanded/mobile mode. Response lineage links focus the related KPI. Legacy `/agent` bookmarks open the chat on Gold.
+
+Free-form questions are interpreted by deterministic local rules, without an LLM. Workflow explanations cover connector checks, Silver cleansing/deduplication/matching/survivorship, Gold privacy and lineage even before Gold publication. Dataset answers calculate patient counts, diagnosis/diabetes cohorts, practices, medications, source coverage and the switching proxy from published Gold only. Follow-ups include “break that down by diagnosis,” “what about diabetes?” and “why did that change?” Ambiguous questions request a topic; unsupported requests explain the available capabilities.
+
+A selected impact preview supplies only aggregate snapshots and comparison evidence to Q&A. Projected answers carry a **What-if projection** label; follow-ups retain that scope. Ask explicitly about **published Gold** to return to published values. A follow-up tied to an older cleared/replaced preview asks for a new selection rather than silently using another scenario. Individual patient questions remain blocked by the local demonstration rule. Raw source snapshots and token mappings are never passed to the question service.
+
+Preview results, conversation and presentation state live in shared Context. Source changes, processing/review changes and privacy-option changes clear previews and affected conversations; reset also clears drafts, closes the panel and cancels pending state updates. Everything clears on refresh. No backend, external model, token vault or new external data requests are introduced.
 
 ## State and backend readiness
 
-React Context holds connector states, inspection reports, valid source rows, workflow results, privacy options and conversation in browser memory across route navigation. Refreshing or closing the tab disconnects all sources and clears everything. Connecting, rechecking or disconnecting a source invalidates downstream results immediately. A scan replaces data for that connector rather than appending it, so rechecking does not accumulate duplicates. Changing privacy options clears Gold and its conversation. Agent Studio is disabled until Gold publication; direct `/agent` visits redirect to Gold while locked. Reset also cancels pending state updates.
+React Context holds connector states, inspection reports, valid source rows, workflow results, privacy options and conversation in browser memory across route navigation. Refreshing or closing the tab disconnects all sources and clears everything. Connecting, rechecking or disconnecting a source invalidates downstream results immediately. A scan replaces data for that connector rather than appending it, so rechecking does not accumulate duplicates. Changing privacy options clears Gold and its conversation. Workflow Q&A is available at every stage; numeric dataset answers require published Gold. Direct `/agent` visits redirect to Gold and open the floating chat. Reset also cancels pending state updates.
 
 `src/services/mockService.ts` contains parsing and simulated processing/analytics operations. Replace its asynchronous functions with FastAPI REST calls when a backend is introduced; the page components can keep using the Context actions. No database, authentication, LLM, Reltio, Snowflake or Databricks integration is implemented.
 
@@ -111,12 +131,12 @@ All synthetic records and questions stay in the browser. The only application fe
 
 ```text
 public/sample-data/        Valid extracts and intentional malformed/unsupported fixtures
-src/components/           Sidebar, Header, Layout, DataTable
-src/pages/                Dashboard, SilverLayer, GoldLayer, DataLineage, AgentStudio
+src/components/           Sidebar, Header, Layout, DataTable, ImpactExplorer, FloatingAgent
+src/pages/                Dashboard, SilverLayer, GoldLayer, DataLineage
 src/context/AppContext.tsx Connector lifecycle, shared state and workflow actions
 src/services/mockService.ts Connector definitions, extract scanning and demo operations
 src/types.ts              Shared TypeScript data types
-src/App.tsx               Five routes and Agent Studio publication gate
+src/App.tsx               Four workspace routes and legacy /agent redirect
 src/main.tsx              React entry point
 src/styles.css            Original CSS and responsive interaction styles
 healthcare_data_studio.html Original reference, unchanged
@@ -125,7 +145,7 @@ healthcare_data_studio.html Original reference, unchanged
 ## Validation
 
 ```bash
-npm test          # Connector/Silver/Gold rules, evidence, validation gates and downstream data
+npm test          # Connector/Silver/Gold rules, impact scenarios, contextual Q&A and validation gates
 npm run build     # TypeScript check and production bundle
 ```
 

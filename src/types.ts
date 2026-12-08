@@ -261,7 +261,12 @@ export interface PrivacyValidation {
 }
 export interface AnalyticsResult {
   text: string;
-  kind: "calculated" | "blocked" | "unsupported";
+  kind:
+    "calculated" | "blocked" | "unsupported" | "explanation" | "clarification";
+  intent?: AnalyticsIntent;
+  provenance?: "published" | "projected" | "workflow";
+  scenarioId?: string;
+  kpi?: KpiId;
   metrics?: { label: string; value: string }[];
   columns?: string[];
   rows?: DataRow[];
@@ -283,4 +288,83 @@ export interface AppState {
   privacy: PrivacyResult | null;
   gold: boolean;
   chat: ChatMessage[];
+  impact: ImpactResult | null;
+  agent: { mode: "closed" | "docked" | "expanded"; draft: string };
+}
+
+export type KpiId =
+  | "patients"
+  | "sources"
+  | "diabetes"
+  | "practices"
+  | "medicated"
+  | "multiple"
+  | "switchRate";
+export type AnalyticsIntent =
+  | "overview"
+  | "cohort"
+  | "diabetes"
+  | "practice"
+  | "medication"
+  | "source"
+  | "switch"
+  | "impact"
+  | "workflow";
+export type ImpactScenario =
+  | { kind: "remove-source"; connectorId: ConnectorId }
+  | { kind: "reverse-merge" }
+  | { kind: "diagnosis" }
+  | { kind: "medication" };
+export interface KpiDefinition {
+  id: KpiId;
+  label: string;
+  unit: "count" | "percent";
+  group: AnalyticsResult["lineage"];
+  fields: string[];
+  silver: string;
+  gold: string;
+}
+export interface AnalyticsSnapshot {
+  values: Record<KpiId, number | null>;
+  distributions: Record<
+    "diagnosis" | "practice" | "medication" | "source",
+    { label: string; value: number }[]
+  >;
+}
+export interface ImpactResult {
+  id: string;
+  scenario: ImpactScenario;
+  title: string;
+  processedAt: string;
+  baseline: AnalyticsSnapshot;
+  projected: AnalyticsSnapshot | null;
+  comparisons: {
+    id: KpiId;
+    before: number | null;
+    after: number | null;
+    delta: number | null;
+    status: "changed" | "affected" | "unaffected" | "blocked";
+    reason: string;
+  }[];
+  changes: { record: string; field: string; before: string; after: string }[];
+  stages: {
+    name: string;
+    affected: boolean;
+    before: number;
+    after: number | null;
+    detail: string;
+  }[];
+  blockedReason: string | null;
+}
+// Only aggregate preview evidence is passed to the question service.
+export type AgentImpact = Pick<
+  ImpactResult,
+  "id" | "title" | "baseline" | "projected" | "comparisons" | "blockedReason"
+>;
+export interface AgentQueryContext {
+  published: boolean;
+  previousIntent?: AnalyticsIntent;
+  previousProvenance?: AnalyticsResult["provenance"];
+  previousScenarioId?: string;
+  impact?: AgentImpact | null;
 }

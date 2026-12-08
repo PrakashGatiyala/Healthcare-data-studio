@@ -10,6 +10,7 @@ import type {
   ConnectorId,
   PrivacyOptions,
   ReviewCase,
+  ImpactScenario,
 } from "../types";
 import * as service from "../services/mockService";
 
@@ -29,11 +30,14 @@ const initialState = (): AppState => ({
   privacy: null,
   gold: false,
   chat: [],
+  impact: null,
+  agent: { mode: "closed", draft: "" },
 });
 const invalidate = (state: AppState): AppState => ({
   ...initialState(),
   files: state.files,
   connectors: state.connectors,
+  agent: { ...state.agent, draft: "" },
 });
 function useAppState() {
   const [state, setState] = useState<AppState>(initialState);
@@ -57,7 +61,14 @@ function useAppState() {
     try {
       const update = await task();
       if (version !== generation.current) return false;
-      setState((previous) => ({ ...previous, ...update }));
+      setState((previous) => ({
+        ...previous,
+        ...update,
+        agent:
+          update.chat?.length === 0
+            ? { ...previous.agent, draft: "" }
+            : previous.agent,
+      }));
       setNotice(success);
       return true;
     } catch (reason) {
@@ -232,6 +243,7 @@ function useAppState() {
             privacy: null,
             gold: false,
             chat: [],
+            impact: null,
           };
         },
         "Demo processing complete. Review the consolidated records and any identity conflicts.",
@@ -252,6 +264,8 @@ function useAppState() {
               privacy: null,
               gold: false,
               chat: [],
+              impact: null,
+              agent: { ...previous.agent, draft: "" },
             }
           : previous,
       );
@@ -269,7 +283,13 @@ function useAppState() {
         "Publishing Silver",
         async () => {
           await service.publishSilverResult(state.processing);
-          return { silver: true, privacy: null, gold: false, chat: [] };
+          return {
+            silver: true,
+            privacy: null,
+            gold: false,
+            chat: [],
+            impact: null,
+          };
         },
         "Silver published. Continue to Gold privacy processing.",
       ),
@@ -286,6 +306,7 @@ function useAppState() {
             ),
             gold: false,
             chat: [],
+            impact: null,
           };
         },
         "Demo privacy processing complete. Review the transformation and validation results.",
@@ -298,6 +319,8 @@ function useAppState() {
         privacy: null,
         gold: false,
         chat: [],
+        impact: null,
+        agent: { ...previous.agent, draft: "" },
       }));
       setNotice("Privacy options changed. Run privacy processing again.");
       setError("");
@@ -310,19 +333,75 @@ function useAppState() {
           await service.publishGoldResult(state.privacy);
           return { gold: true };
         },
-        "Gold published. Agent Studio is now connected.",
+        "Gold published. The analytics agent is now connected.",
+      ),
+    openAgent: () =>
+      setState((previous) => ({
+        ...previous,
+        agent: {
+          ...previous.agent,
+          mode: previous.agent.mode === "expanded" ? "expanded" : "docked",
+        },
+      })),
+    setAgentMode: (mode: AppState["agent"]["mode"]) =>
+      setState((previous) => ({
+        ...previous,
+        agent: { ...previous.agent, mode },
+      })),
+    setAgentDraft: (draft: string) =>
+      setState((previous) => ({
+        ...previous,
+        agent: { ...previous.agent, draft },
+      })),
+    clearImpact: () => {
+      if (running.current) return;
+      setState((previous) => ({ ...previous, impact: null }));
+    },
+    previewImpact: (scenario: ImpactScenario) =>
+      execute(
+        "Calculating lineage impact",
+        async () => {
+          if (!state.gold || !state.processing || !state.privacy)
+            throw new Error("Publish Gold before previewing KPI impacts.");
+          return {
+            impact: await service.previewImpact(
+              state.files,
+              state.processing,
+              state.privacy,
+              scenario,
+            ),
+          };
+        },
+        "What-if preview ready. Published data has not changed.",
       ),
     ask: (question: string) =>
       execute(
         "Running analytics agent",
         async () => {
-          if (!state.gold || !state.privacy)
-            throw new Error("Publish Gold before running analytics.");
           if (!question.trim())
             throw new Error("Enter a healthcare analytics question.");
+          const previousAnswer = state.chat
+            .filter((message) => message.answer.kind === "calculated")
+            .at(-1)?.answer;
           const answer = await service.runAnalytics(
             question.trim(),
-            state.privacy.records,
+            state.gold ? state.privacy?.records || [] : [],
+            {
+              published: state.gold,
+              previousIntent: previousAnswer?.intent,
+              previousProvenance: previousAnswer?.provenance,
+              previousScenarioId: previousAnswer?.scenarioId,
+              impact: state.impact
+                ? {
+                    id: state.impact.id,
+                    title: state.impact.title,
+                    baseline: state.impact.baseline,
+                    projected: state.impact.projected,
+                    comparisons: state.impact.comparisons,
+                    blockedReason: state.impact.blockedReason,
+                  }
+                : null,
+            },
           );
           return {
             chat: [

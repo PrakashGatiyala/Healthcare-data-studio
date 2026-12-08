@@ -4,6 +4,7 @@ import { useEffect } from "react";
 import { useApp } from "../context/AppContext";
 import Sidebar, { navigation } from "./Sidebar";
 import Header from "./Header";
+import FloatingAgent from "./FloatingAgent";
 
 export default function Layout() {
   const { state, busy, error, notice, dismiss } = useApp();
@@ -11,7 +12,7 @@ export default function Layout() {
   useEffect(() => {
     window.scrollTo(0, 0);
   }, [pathname]);
-  const done = [state.bronze, state.silver, state.gold, state.gold, false];
+  const done = [state.bronze, state.silver, state.gold, state.gold];
   return (
     <>
       <a className="skiplink" href="#page-content">
@@ -31,16 +32,7 @@ export default function Layout() {
                   {item.short}
                 </>
               );
-              return index === 4 && !state.gold ? (
-                <span
-                  key={item.path}
-                  className="step locked"
-                  aria-disabled="true"
-                  title="Publish Gold first"
-                >
-                  {body}
-                </span>
-              ) : (
+              return (
                 <NavLink
                   key={item.path}
                   to={item.path}
@@ -86,6 +78,7 @@ export default function Layout() {
           </div>
         </div>
       </main>
+      <FloatingAgent />
     </>
   );
 }

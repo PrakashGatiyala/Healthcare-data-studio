@@ -4,11 +4,17 @@ import Dashboard from "./pages/Dashboard";
 import SilverLayer from "./pages/SilverLayer";
 import GoldLayer from "./pages/GoldLayer";
 import DataLineage from "./pages/DataLineage";
-import AgentStudio from "./pages/AgentStudio";
+import { useEffect } from "react";
 import { useApp } from "./context/AppContext";
 
+function LegacyAgent() {
+  const { openAgent } = useApp();
+  useEffect(() => {
+    openAgent();
+  }, []);
+  return <Navigate to="/gold" replace />;
+}
 export default function App() {
-  const { state } = useApp();
   return (
     <Routes>
       <Route element={<Layout />}>
@@ -16,12 +22,7 @@ export default function App() {
         <Route path="silver" element={<SilverLayer />} />
         <Route path="gold" element={<GoldLayer />} />
         <Route path="lineage" element={<DataLineage />} />
-        <Route
-          path="agent"
-          element={
-            state.gold ? <AgentStudio /> : <Navigate to="/gold" replace />
-          }
-        />
+        <Route path="agent" element={<LegacyAgent />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>
     </Routes>

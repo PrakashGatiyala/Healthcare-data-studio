@@ -42,7 +42,8 @@ const goldRows = (records: GoldRecord[]) =>
   }));
 
 export default function GoldLayer() {
-  const { state, busy, privacy, setPrivacyOptions, publishGold } = useApp();
+  const { openAgent, state, busy, privacy, setPrivacyOptions, publishGold } =
+    useApp();
   const [filter, setFilter] = useState("");
   const result = state.privacy;
   const silver = state.silver ? state.processing?.records || [] : [];
@@ -395,7 +396,8 @@ export default function GoldLayer() {
                     <>
                       <div className="notice internalevidence">
                         Internal evidence only: the mapping below is not part of
-                        the published Gold dataset or Agent Studio’s data input.
+                        the published Gold dataset or the analytics agent’s data
+                        input.
                       </div>
                       <DataTable
                         rows={[
@@ -573,8 +575,8 @@ export default function GoldLayer() {
             <h2>Healthcare Analytics · v1.0</h2>
             <p>
               {result?.records.length || 0} Gold candidate records ·{" "}
-              {result?.tokenMappings.length || 0} internal token mappings ·
-              Agent Studio receives only published Gold records
+              {result?.tokenMappings.length || 0} internal token mappings · The
+              analytics agent receives only published Gold records
             </p>
           </div>
           <span className={`pill ${state.gold ? "ok" : ""}`}>
@@ -603,9 +605,9 @@ export default function GoldLayer() {
               <Link className="btn secondary" to="/lineage">
                 View lineage <ArrowRight size={15} />
               </Link>
-              <Link className="btn secondary" to="/agent">
-                Open Agent Studio <ArrowRight size={15} />
-              </Link>
+              <button className="btn secondary" onClick={openAgent}>
+                Open analytics agent <ArrowRight size={15} />
+              </button>
             </>
           )}
         </div>

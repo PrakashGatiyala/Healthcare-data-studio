@@ -1,5 +1,12 @@
 import type {
   AnalyticsResult,
+  AnalyticsSnapshot,
+  AnalyticsIntent,
+  AgentQueryContext,
+  ImpactScenario,
+  ImpactResult,
+  KpiDefinition,
+  KpiId,
   CanonicalField,
   CanonicalFields,
   CanonicalRow,
@@ -1966,114 +1973,635 @@ function distribution(values: string[]): { label: string; value: number }[] {
     .sort((a, b) => b.value - a.value || a.label.localeCompare(b.label));
 }
 
+export const KPI_DEFINITIONS: KpiDefinition[] = [
+  {
+    id: "patients",
+    label: "Patient masters",
+    unit: "count",
+    group: "overview",
+    fields: ["patient_id", "dob", "patient_name"],
+    silver: "Exact-ID links → identity review → master merge",
+    gold: "One Gold record per published master",
+  },
+  {
+    id: "sources",
+    label: "Represented source feeds",
+    unit: "count",
+    group: "overview",
+    fields: ["connector", "source"],
+    silver: "Retained-row source attribution",
+    gold: "sources[]",
+  },
+  {
+    id: "diabetes",
+    label: "Diabetes cohort patients",
+    unit: "count",
+    group: "cohort",
+    fields: ["patient_id", "diagnosis"],
+    silver:
+      "Diagnosis normalization → identity matching → unique master diagnoses",
+    gold: "diagnoses[] · E10–E14 prefix · count each patient once",
+  },
+  {
+    id: "practices",
+    label: "Distinct practices",
+    unit: "count",
+    group: "practice",
+    fields: ["patient_id", "practice"],
+    silver: "Whitespace normalization → practice attribution → consolidation",
+    gold: "Unique practices[] labels",
+  },
+  {
+    id: "medicated",
+    label: "Patients with medication data",
+    unit: "count",
+    group: "medication",
+    fields: ["patient_id", "medication"],
+    silver: "Identity matching → medication consolidation",
+    gold: "Nonempty medications[]",
+  },
+  {
+    id: "multiple",
+    label: "Multiple dated medications",
+    unit: "count",
+    group: "medication",
+    fields: ["patient_id", "medication", "dispense_date"],
+    silver: "Identity matching → distinct medication events",
+    gold: "More than one case-insensitive medication label in medication_events[]",
+  },
+  {
+    id: "switchRate",
+    label: "Therapy-switch demo proxy",
+    unit: "percent",
+    group: "medication",
+    fields: ["patient_id", "medication", "dispense_date"],
+    silver: "Identity matching → medication event consolidation",
+    gold: "Multiple dated medications ÷ patients with medication data",
+  },
+];
+
+export function calculateAnalytics(records: GoldRecord[]): AnalyticsSnapshot {
+  const eligible = records.filter((row) => row.medications.length > 0);
+  const multiple = eligible.filter(
+    (row) =>
+      new Set(
+        row.medication_events.map((event) => event.medication.toLowerCase()),
+      ).size > 1,
+  ).length;
+  const distributions = {
+    diagnosis: distribution(records.flatMap((row) => unique(row.diagnoses))),
+    practice: distribution(records.flatMap((row) => unique(row.practices))),
+    medication: distribution(records.flatMap((row) => unique(row.medications))),
+    source: distribution(records.flatMap((row) => unique(row.sources))),
+  };
+  return {
+    values: {
+      patients: records.length,
+      sources: distributions.source.length,
+      diabetes: records.filter((row) =>
+        row.diagnoses.some((code) => /^E1[0-4]/i.test(code)),
+      ).length,
+      practices: distributions.practice.length,
+      medicated: eligible.length,
+      multiple,
+      switchRate: eligible.length ? (multiple / eligible.length) * 100 : null,
+    },
+    distributions,
+  };
+}
+
+export function formatKpi(id: KpiId, value: number | null): string {
+  return value === null
+    ? "N/A"
+    : id === "switchRate"
+      ? `${value.toFixed(1)}%`
+      : formatNumber(value);
+}
+export function formatKpiDelta(id: KpiId, value: number | null): string {
+  if (value === null) return "N/A";
+  return `${value > 0 ? "+" : ""}${id === "switchRate" ? value.toFixed(1) : formatNumber(value)}${id === "switchRate" ? " pp" : ""}`;
+}
+
+function reviewIdentity(result: ProcessingResult, review: ReviewCase): string {
+  return [review.leftId, review.rightId]
+    .map((id) => {
+      const row = result.baseRecords.find((record) => record.id === id)!;
+      return JSON.stringify([
+        row.patientId,
+        row.dob,
+        row.name.trim().toLowerCase().replace(/\s+/g, " "),
+      ]);
+    })
+    .sort()
+    .join("|");
+}
+function sarahReview(result: ProcessingResult) {
+  return result.reviews.find((review) => {
+    const ids = [review.leftId, review.rightId].map(
+      (id) => result.baseRecords.find((record) => record.id === id)?.patientId,
+    );
+    return ids.includes("PAT-1001") && ids.includes("PAT-1099");
+  });
+}
+
+export function impactUnavailable(
+  scenario: ImpactScenario,
+  files: SourceFile[],
+  result: ProcessingResult | null,
+): string | null {
+  if (!result) return "Run Silver processing and publish Gold first.";
+  if (scenario.kind === "remove-source")
+    return files.some((file) => file.connectorId === scenario.connectorId)
+      ? null
+      : "This connector has no checked data in the published baseline.";
+  if (scenario.kind === "reverse-merge")
+    return sarahReview(result)?.decision
+      ? null
+      : "No resolved Sarah / Sara identity review exists in this baseline.";
+  if (scenario.kind === "diagnosis")
+    return result.cleansedRows.some(
+      (row) =>
+        row.fields.patient_id === "PAT-1001" &&
+        row.fields.diagnosis === "E11.9" &&
+        row.source !== "Pharmacy",
+    )
+      ? null
+      : "Sarah has no E11.9 EHR or Claims row to correct.";
+  return result.cleansedRows.some(
+    (row) =>
+      row.source === "Pharmacy" &&
+      row.sourceRecordId === "RX-002" &&
+      row.fields.medication?.toLowerCase() === "semaglutide",
+  )
+    ? null
+    : "Pharmacy event RX-002 with Semaglutide is absent.";
+}
+
+export async function previewImpact(
+  files: SourceFile[],
+  processing: ProcessingResult,
+  privacy: PrivacyResult,
+  scenario: ImpactScenario,
+): Promise<ImpactResult> {
+  if (!canPublishSilver(processing) || !canPublishGold(privacy))
+    throw new Error("A valid published Silver and Gold baseline is required.");
+  const unavailable = impactUnavailable(scenario, files, processing);
+  if (unavailable) throw new Error(unavailable);
+  let copied = structuredClone(files);
+  const changes: ImpactResult["changes"] = [];
+  let title = "";
+  if (scenario.kind === "remove-source") {
+    const connector = CONNECTORS.find(
+      (row) => row.id === scenario.connectorId,
+    )!;
+    title = `Remove ${connector.name} / ${connector.source}`;
+    for (const file of copied.filter(
+      (row) => row.connectorId === scenario.connectorId,
+    ))
+      changes.push({
+        record: file.name,
+        field: "source membership",
+        before: `${file.rows.length} rows`,
+        after: "Excluded from preview",
+      });
+    copied = copied.filter((row) => row.connectorId !== scenario.connectorId);
+  } else if (scenario.kind !== "reverse-merge") {
+    title =
+      scenario.kind === "diagnosis"
+        ? "Correct Sarah’s diagnosis: E11.9 → I10"
+        : "Correct RX-002: Semaglutide → Metformin";
+    for (const row of processing.cleansedRows) {
+      const matches =
+        scenario.kind === "diagnosis"
+          ? row.fields.patient_id === "PAT-1001" &&
+            row.fields.diagnosis === "E11.9" &&
+            row.source !== "Pharmacy"
+          : row.source === "Pharmacy" &&
+            row.sourceRecordId === "RX-002" &&
+            row.fields.medication?.toLowerCase() === "semaglutide";
+      if (!matches) continue;
+      const field = scenario.kind === "diagnosis" ? "diagnosis" : "medication";
+      const sourceField = row.mappings.find(
+        (mapping) => mapping.canonicalField === field,
+      )!.sourceField;
+      const file = copied.find(
+        (file) =>
+          file.connectorId === row.connectorId && file.name === row.extract,
+      )!;
+      const raw = file.rows[row.rowNumber - 1];
+      const after = field === "diagnosis" ? "I10" : "Metformin";
+      changes.push({
+        record: `${row.extract} · row ${row.rowNumber} · ${row.sourceRecordId}`,
+        field: sourceField,
+        before: String(raw[sourceField]),
+        after,
+      });
+      raw[sourceField] = after;
+    }
+  }
+  let projectedSilver = await processSilver(copied);
+  const decisions = new Map(
+    processing.reviews.map((review) => [
+      reviewIdentity(processing, review),
+      review.decision,
+    ]),
+  );
+  projectedSilver = applyReviews({
+    ...projectedSilver,
+    reviews: projectedSilver.reviews.map((review) => ({
+      ...review,
+      decision: decisions.get(reviewIdentity(projectedSilver, review)) ?? null,
+    })),
+  });
+  if (scenario.kind === "reverse-merge") {
+    const previous = sarahReview(processing)!;
+    const target = sarahReview(projectedSilver);
+    if (!target)
+      throw new Error(
+        "Sarah’s review could not be reproduced; no projection was produced.",
+      );
+    const decision = previous.decision === "approved" ? "rejected" : "approved";
+    title = `Sarah / Sara identity merge: ${previous.decision} → ${decision}`;
+    changes.push({
+      record: "PAT-1001 ↔ PAT-1099",
+      field: "stewardship decision",
+      before: previous.decision!,
+      after: decision,
+    });
+    projectedSilver = applyReviews({
+      ...projectedSilver,
+      reviews: projectedSilver.reviews.map((review) =>
+        review.id === target.id ? { ...review, decision } : review,
+      ),
+    });
+  }
+  const silverReady = canPublishSilver(projectedSilver);
+  const projectedPrivacy = silverReady
+    ? await processPrivacy(
+        projectedSilver.records,
+        privacy.options,
+        new Date(privacy.processedAt),
+      )
+    : null;
+  const ready = !!projectedPrivacy && canPublishGold(projectedPrivacy);
+  const blockedReason = !silverReady
+    ? "Projected Silver has unresolved identity reviews or blocking validation failures. Projected Gold KPIs are unavailable."
+    : !ready
+      ? "Projected Gold validation failed. KPIs are unavailable."
+      : null;
+  const baseline = calculateAnalytics(privacy.records);
+  const projected = ready
+    ? calculateAnalytics(projectedPrivacy!.records)
+    : null;
+  const affected = (id: KpiId) =>
+    scenario.kind === "remove-source" ||
+    (scenario.kind === "reverse-merge" && id !== "sources") ||
+    (scenario.kind === "diagnosis" && id === "diabetes") ||
+    (scenario.kind === "medication" &&
+      ["medicated", "multiple", "switchRate"].includes(id));
+  const inputCount = copied.reduce((sum, file) => sum + file.rows.length, 0);
+  const originSilver = scenario.kind === "reverse-merge";
+  return {
+    id: crypto.randomUUID(),
+    scenario: { ...scenario },
+    title,
+    processedAt: privacy.processedAt,
+    baseline,
+    projected,
+    changes,
+    blockedReason,
+    comparisons: KPI_DEFINITIONS.map((definition) => {
+      const before = baseline.values[definition.id],
+        after = projected?.values[definition.id] ?? null;
+      const changed = !!projected && before !== after;
+      const status = !projected
+        ? "blocked"
+        : changed
+          ? "changed"
+          : affected(definition.id)
+            ? "affected"
+            : "unaffected";
+      return {
+        id: definition.id,
+        before,
+        after,
+        delta: before === null || after === null ? null : after - before,
+        status,
+        reason:
+          status === "blocked"
+            ? blockedReason!
+            : status === "changed"
+              ? `${title}. ${definition.silver}; ${definition.gold}.`
+              : status === "affected"
+                ? `The changed input is on this KPI’s dependency path; recalculation produces the same value. ${definition.gold}.`
+                : `This scenario does not change the fields or identity inputs used by this KPI. ${definition.gold}.`,
+      };
+    }),
+    stages: [
+      {
+        name: "Sources",
+        affected: !originSilver,
+        before: files.reduce((sum, file) => sum + file.rows.length, 0),
+        after: inputCount,
+        detail: originSilver
+          ? "Raw extracts unchanged"
+          : `${changes.length} source ${scenario.kind === "remove-source" ? "extracts excluded" : "rows corrected"}`,
+      },
+      {
+        name: "Bronze",
+        affected: !originSilver,
+        before: processing.inputCount,
+        after: projectedSilver.inputCount,
+        detail: originSilver
+          ? "Bronze rows unchanged"
+          : "Copied raw input; existing parsing and mappings preserved",
+      },
+      {
+        name: "Silver",
+        affected: true,
+        before: processing.records.length,
+        after: projectedSilver.records.length,
+        detail: `${projectedSilver.inputCount} input − ${projectedSilver.quarantine.length} quarantined − ${projectedSilver.duplicateCount} duplicate = ${projectedSilver.retainedRows.length} retained rows; ${projectedSilver.reviews.filter((row) => !row.decision).length} pending reviews`,
+      },
+      {
+        name: "Gold",
+        affected: true,
+        before: privacy.records.length,
+        after: projected?.values.patients ?? null,
+        detail: ready
+          ? `Recomputed allowlist and tokens at ${privacy.processedAt}; no identity merge in Gold`
+          : blockedReason!,
+      },
+      {
+        name: "KPIs",
+        affected: true,
+        before: KPI_DEFINITIONS.length,
+        after: projected ? KPI_DEFINITIONS.length : null,
+        detail: projected
+          ? "Aggregate metrics recalculated; values and dependencies compared"
+          : "Projection blocked; published baseline preserved",
+      },
+    ],
+  };
+}
+
 export async function runAnalytics(
   question: string,
   records: GoldRecord[],
+  context: AgentQueryContext = { published: true },
 ): Promise<AnalyticsResult> {
   await delay();
+  const answer = (
+    text: string,
+    kind: AnalyticsResult["kind"] = "explanation",
+    intent: AnalyticsIntent = "workflow",
+  ): AnalyticsResult => ({
+    text,
+    kind,
+    intent,
+    provenance: "workflow",
+    lineage: "overview",
+  });
   if (
-    /\b(names?|phone|address|identif(?:y|iers?)|individual|raw|ssn|emails?|birth|tokens?)\b/i.test(
+    /\b(names?|phone|address|identif(?:y|iers?)|individual|raw|ssn|emails?|birth|tokens?|PAT-\d+|Sarah|Sara)\b/i.test(
       question,
     )
-  ) {
+  )
+    return answer(
+      "This local agent provides aggregate analytics and workflow explanations. Individual patient records and identifiers are available only in the internal processing evidence views.",
+      "blocked",
+    );
+  const impactRequested =
+    /\b(what.if|impact|changed?|difference|delta)\b/i.test(question) ||
+    /^(?:show|explain) (?:the )?(?:selected )?(?:preview|scenario)/i.test(
+      question,
+    );
+  if (impactRequested) {
+    const impact = context.impact;
+    const implicitFollowup =
+      /\b(why|that|it)\b/i.test(question) &&
+      !/\b(selected|new|current|this)\b/i.test(question);
+    if (
+      implicitFollowup &&
+      context.previousProvenance === "projected" &&
+      context.previousScenarioId !== impact?.id
+    ) {
+      return answer(
+        "The projection discussed earlier is no longer selected. Ask about the selected impact explicitly, or run the earlier scenario again before continuing.",
+        "clarification",
+        "impact",
+      );
+    }
+    if (!impact)
+      return answer(
+        "Select a scenario in Lineage and run Preview impact first. The preview compares copied data with published Gold without changing the workspace.",
+        "clarification",
+        "impact",
+      );
+    if (!impact.projected)
+      return {
+        ...answer(
+          impact.blockedReason || "The projection is blocked.",
+          "explanation",
+          "impact",
+        ),
+        provenance: "projected",
+        scenarioId: impact.id,
+      };
     return {
-      kind: "blocked",
-      text: "This demo provides aggregate analytics only. Requests for direct identifiers or individual records are blocked by a simple local keyword rule.",
+      text: `${impact.title}. ${impact.comparisons.filter((row) => row.status === "changed").length} KPIs change. Other dependencies may be affected while their values stay the same. These are projected values; published Gold is unchanged.`,
+      kind: "calculated",
+      intent: "impact",
+      provenance: "projected",
+      scenarioId: impact.id,
       lineage: "overview",
+      kpi:
+        impact.comparisons.find((row) => row.status === "changed")?.id ||
+        "patients",
+      columns: ["KPI", "Published", "Projected", "Delta", "Reason"],
+      rows: impact.comparisons.map((row) => ({
+        KPI: KPI_DEFINITIONS.find((def) => def.id === row.id)!.label,
+        Published: formatKpi(row.id, row.before),
+        Projected: formatKpi(row.id, row.after),
+        Delta: formatKpiDelta(row.id, row.delta),
+        Reason: row.reason,
+      })),
     };
   }
-  let chart: { label: string; value: number }[] = [];
-  let text = "",
+  // Workflow explanations contain rules only, never source snapshots or token mappings.
+  if (
+    /\b(explain|how (?:does|do|is|are)|what is|what are|why)\b/i.test(question)
+  ) {
+    if (/connector|bronze|extract|pre.ingestion/i.test(question))
+      return answer(
+        "Connect retrieves bundled synthetic extracts. Checks parse supported CSV/JSON and separate corrupted and unsupported files. Only valid extracts can enter Bronze; raw values are preserved for Silver.",
+      );
+    if (
+      /silver|cleans|dedup|quarantin|surviv|matching|merge|standardiz/i.test(
+        question,
+      )
+    )
+      return answer(
+        "Silver maps source fields, normalizes whitespace/contact/date values, quarantines invalid required data and removes identical duplicate keys. Conflicting keys are quarantined. Exact-ID demographic links and manual candidate reviews feed deterministic EHR → Claims → Pharmacy survivorship. Unresolved reviews or blocking validation prevent publication.",
+      );
+    if (/gold|privacy|de.identif|tokeniz|sensitive/i.test(question))
+      return answer(
+        "Gold identifies populated fields throughout the master, excludes direct identifiers and trace metadata, generalizes DOB to an age band and event dates to months, then assigns sequential demonstration tokens by master ID. All three steps and publication validation must pass. Only the allowlisted records enter analytics.",
+      );
+    if (/lineage|kpi|workflow|process/i.test(question))
+      return answer(
+        "Lineage traces source fields through Bronze, Silver and Gold into aggregate KPIs. Run a curated what-if preview to see stage counts, changed values, affected dependencies and explanations. Published data stays unchanged.",
+      );
+  }
+  let intent: AnalyticsIntent | undefined;
+  if (/switch|multiple dated/i.test(question)) intent = "switch";
+  else if (/practice|provider/i.test(question)) intent = "practice";
+  else if (/diabet/i.test(question)) intent = "diabetes";
+  else if (/diagnos|cohort/i.test(question)) intent = "cohort";
+  else if (/medication|drug|therap/i.test(question)) intent = "medication";
+  else if (/source|feed|coverage/i.test(question)) intent = "source";
+  else if (/how many|count|overview|summary|patients/i.test(question))
+    intent = "overview";
+  else if (
+    /^(and |also |again|what about|show (it|that)|break (it|that) down|why\??$)/i.test(
+      question.trim(),
+    )
+  ) {
+    const previous = context.previousIntent;
+    if (previous === "impact")
+      return runAnalytics("Explain the selected impact", records, context);
+    if (previous && !["workflow", "overview"].includes(previous))
+      intent = previous;
+    else
+      return answer(
+        "Which breakdown would you like: diagnoses, practices, medications or source coverage?",
+        "clarification",
+      );
+  }
+  if (!intent)
+    return answer(
+      "I can explain the workflow or calculate patient counts, diagnosis/diabetes cohorts, practices, medications, source coverage and the therapy-switch demo proxy. Try a topic or select a suggestion; no language model is connected.",
+      "unsupported",
+    );
+  if (!context.published)
+    return answer(
+      "Publish Gold to calculate dataset metrics. You can ask about connector checks, Silver processing, Gold privacy or lineage now.",
+      "explanation",
+      intent,
+    );
+  const explicitProjection = /\b(projected?|preview|scenario)\b/i.test(
+    question,
+  );
+  const explicitPublished =
+    !explicitProjection && /\b(published|gold|current)\b/i.test(question);
+  const projectedScope =
+    !explicitPublished &&
+    (explicitProjection || context.previousProvenance === "projected");
+  if (
+    projectedScope &&
+    (!context.impact?.projected ||
+      (!explicitProjection && context.previousScenarioId !== context.impact.id))
+  )
+    return answer(
+      "The previous projection is no longer selected or is blocked. Run a lineage preview, then ask about its projected KPIs, or ask for published Gold metrics.",
+      "clarification",
+    );
+  const data = projectedScope
+      ? context.impact!.projected!
+      : calculateAnalytics(records),
+    values = data.values;
+  let chart: { label: string; value: number }[] = [],
+    text = "",
     lineage: AnalyticsResult["lineage"] = "overview";
   let metrics: AnalyticsResult["metrics"];
-  if (/switch/i.test(question)) {
+  let kpi: KpiId = "patients";
+  if (intent === "switch") {
     lineage = "medication";
-    const eligible = records.filter((row) => row.medications.length > 0);
-    const switched = eligible.filter(
-      (row) =>
-        new Set(
-          row.medication_events.map((event) => event.medication.toLowerCase()),
-        ).size > 1,
-    );
-    text = `${switched.length} of ${eligible.length} patients with medication data have more than one distinct dated medication in the loaded dataset. This is a demonstration proxy for therapy switching, not a clinically validated switch definition or a six-month filter.`;
-    metrics = [
-      {
-        label: "Patients with medication data",
-        value: formatNumber(eligible.length),
-      },
-      {
-        label: "Multiple dated medications",
-        value: formatNumber(switched.length),
-      },
-      {
-        label: "Demo proxy rate",
-        value: eligible.length
-          ? `${((switched.length / eligible.length) * 100).toFixed(1)}%`
-          : "N/A",
-      },
-    ];
-    chart = distribution(
-      switched.map((row) => {
-        const events = [...row.medication_events].sort((a, b) =>
-          a.month.localeCompare(b.month),
+    kpi = "switchRate";
+    text = `${values.multiple} of ${values.medicated} patients with medication data have multiple distinct dated medications. This is a demonstration proxy across the entire dataset, not a clinically validated switch definition or a six-month filter.`;
+    metrics = ["medicated", "multiple", "switchRate"].map((id) => ({
+      label: KPI_DEFINITIONS.find((def) => def.id === id)!.label,
+      value: formatKpi(id as KpiId, values[id as KpiId]),
+    }));
+    chart = projectedScope
+      ? []
+      : distribution(
+          records
+            .filter(
+              (row) =>
+                new Set(
+                  row.medication_events.map((event) =>
+                    event.medication.toLowerCase(),
+                  ),
+                ).size > 1,
+            )
+            .map((row) => {
+              const events = [...row.medication_events].sort((a, b) =>
+                a.month.localeCompare(b.month),
+              );
+              return (
+                events.find(
+                  (event) =>
+                    event.medication.toLowerCase() !==
+                    events[0]?.medication.toLowerCase(),
+                )?.month || "Unknown"
+              );
+            }),
         );
-        return (
-          events.find(
-            (event) =>
-              event.medication.toLowerCase() !==
-              events[0]?.medication.toLowerCase(),
-          )?.month || "Unknown"
-        );
-      }),
-    );
-  } else if (/practice|provider/i.test(question)) {
+  } else if (intent === "practice") {
     lineage = "practice";
-    chart = distribution(records.flatMap((row) => unique(row.practices)));
-    text = `The published Gold dataset contains ${chart.length} distinct practice labels. Counts below show patients associated with each practice; a patient may appear in several practices. Practice ownership is not available, so independence cannot be established.`;
+    kpi = "practices";
+    chart = data.distributions.practice;
+    text = `${values.practices} distinct practice labels. Patient counts can overlap across practices. Ownership is unavailable, so independence cannot be inferred.`;
     metrics = [
-      { label: "Distinct practices", value: formatNumber(chart.length) },
-      { label: "Published patients", value: formatNumber(records.length) },
+      {
+        label: "Distinct practices",
+        value: formatKpi("practices", values.practices),
+      },
     ];
-  } else if (/diagnos|diabet|cohort/i.test(question)) {
+  } else if (intent === "cohort" || intent === "diabetes") {
     lineage = "cohort";
-    chart = distribution(records.flatMap((row) => unique(row.diagnoses)));
-    if (/diabet/i.test(question))
-      chart = chart.filter((item) => /^E1[0-4]/i.test(item.label));
+    kpi = "diabetes";
+    chart = data.distributions.diagnosis.filter(
+      (row) => intent !== "diabetes" || /^E1[0-4]/i.test(row.label),
+    );
     text =
-      "Patient counts by diagnosis code, calculated from published Gold records. Patients with multiple codes can contribute to multiple rows. Diabetes uses the illustrative ICD-10 prefix E10–E14 filter.";
-  } else if (/medication|drug|therap/i.test(question)) {
+      "Patient counts by diagnosis code. Patients can contribute to multiple codes. The illustrative diabetes cohort counts each patient once when any diagnosis has an E10–E14 prefix.";
+    metrics = [
+      {
+        label: "Diabetes cohort patients",
+        value: formatKpi("diabetes", values.diabetes),
+      },
+    ];
+  } else if (intent === "medication") {
     lineage = "medication";
-    chart = distribution(records.flatMap((row) => unique(row.medications)));
+    kpi = "medicated";
+    chart = data.distributions.medication;
     text =
-      "Patient counts by medication label, calculated from published Gold records. Labels are not clinically reconciled.";
-  } else if (
-    /how many|count|overview|summary|patients|source/i.test(question)
-  ) {
-    chart = distribution(records.flatMap((row) => row.sources));
-    text = `There are ${formatNumber(records.length)} patient master records in the published Gold dataset. Source coverage below overlaps because patients can have records in several feeds.`;
+      "Patient counts by medication label; labels are not clinically reconciled.";
+  } else {
+    chart = data.distributions.source;
+    kpi = intent === "source" ? "sources" : "patients";
+    text = `${values.patients} published patient masters across ${values.sources} feeds. Source coverage overlaps because a patient may have records in several feeds.`;
     metrics = [
       {
         label: "Published patient records",
-        value: formatNumber(records.length),
+        value: formatKpi("patients", values.patients),
       },
-      { label: "Source systems", value: String(chart.length) },
+      { label: "Source feeds", value: formatKpi("sources", values.sources) },
     ];
-  } else {
-    return {
-      kind: "unsupported",
-      text: "This local demo supports patient counts, diagnosis cohorts, practice counts, medication summaries and an illustrative therapy-switch proxy. Try one of the example questions. No LLM is connected.",
-      lineage: "overview",
-    };
   }
   return {
+    text: `${projectedScope ? `Projected scenario: ${context.impact!.title}. Published Gold is unchanged. ` : ""}${chart.length || (projectedScope && intent === "switch") ? text : `${text} No matching categories or dated events.`}`,
     kind: "calculated",
-    text: chart.length
-      ? text
-      : `${text} No matching categories or dated events are available.`,
+    intent,
+    provenance: projectedScope ? "projected" : "published",
+    scenarioId: projectedScope ? context.impact!.id : undefined,
     metrics,
     columns: ["Category", "Patients"],
     rows: chart.map((row) => ({ Category: row.label, Patients: row.value })),
     chart,
     lineage,
+    kpi,
   };
 }

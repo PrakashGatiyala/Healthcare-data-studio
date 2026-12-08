@@ -1,10 +1,13 @@
+import { useEffect } from "react";
+import type { KpiId } from "../types";
+import ImpactExplorer from "../components/ImpactExplorer";
 import { ArrowRight } from "lucide-react";
-import { Link, useSearchParams } from "react-router-dom";
+import { useSearchParams } from "react-router-dom";
 import { useApp } from "../context/AppContext";
 import DataTable from "../components/DataTable";
 import {
   CONNECTORS,
-  formatNumber,
+  KPI_DEFINITIONS,
   summarizeInspections,
 } from "../services/mockService";
 
@@ -40,56 +43,44 @@ const metrics = [
 ];
 
 export default function DataLineage() {
-  const { state } = useApp();
-  const [params] = useSearchParams();
+  const { state, openAgent } = useApp();
+  const [params, setParams] = useSearchParams();
   const response = state.chat.find(
     (message) => message.id === params.get("response"),
   );
   const selected = response?.answer.lineage || params.get("metric");
+  const kpi = (KPI_DEFINITIONS.find((item) => item.id === params.get("kpi"))
+    ?.id ||
+    response?.answer.kpi ||
+    KPI_DEFINITIONS.find((item) => item.group === selected)?.id ||
+    "patients") as KpiId;
+  function selectKpi(id: KpiId) {
+    setParams(
+      (previous) => {
+        const next = new URLSearchParams(previous);
+        next.set("kpi", id);
+        return next;
+      },
+      { replace: true },
+    );
+  }
+  useEffect(() => {
+    if (params.get("response")) {
+      const frame = requestAnimationFrame(() => {
+        document.getElementById(`kpi-${kpi}`)?.focus({ preventScroll: true });
+        document
+          .getElementById(`kpi-${kpi}`)
+          ?.scrollIntoView({ block: "center", behavior: "instant" });
+      });
+      return () => cancelAnimationFrame(frame);
+    }
+  }, [params, kpi]);
   const total = state.files.reduce((sum, file) => sum + file.rows.length, 0);
   const result = state.processing;
   const inspections = state.connectors.flatMap(
     (connector) => connector.inspections,
   );
   const checks = summarizeInspections(inspections);
-  const nodes = [
-    {
-      title: "Sources",
-      count: `${state.connectors.filter((connector) => connector.status === "ready").length} checked sources`,
-      detail: `${checks.checked} extracts checked · ${checks.corrupted + checks.unsupported} excluded`,
-      done: !!state.files.length,
-    },
-    {
-      title: "Bronze",
-      count: state.bronze ? `${formatNumber(total)} records` : "Pending",
-      detail: `${state.files.length} valid connector extracts`,
-      done: state.bronze,
-    },
-    {
-      title: "Silver",
-      count: state.silver
-        ? `${formatNumber(result?.records.length || 0)} masters`
-        : "Pending",
-      detail: result
-        ? "Standardized · matched · reviewed"
-        : "Awaiting processing",
-      done: state.silver,
-    },
-    {
-      title: "Gold",
-      count: state.gold
-        ? `${formatNumber(state.privacy?.records.length || 0)} patients`
-        : "Pending",
-      detail: "Demo privacy · tokenized output",
-      done: state.gold,
-    },
-    {
-      title: "Analytics",
-      count: state.gold ? "Gold connected" : "Locked",
-      detail: `${state.chat.filter((message) => message.answer.kind === "calculated").length} analytical responses`,
-      done: state.gold,
-    },
-  ];
   return (
     <>
       <div className="heading">
@@ -100,50 +91,26 @@ export default function DataLineage() {
             Trace data products and analytical metrics back to source feeds.
           </p>
         </div>
-        {state.gold ? (
-          <Link className="btn" to="/agent">
-            Open Agent Studio <ArrowRight size={15} />
-          </Link>
-        ) : (
-          <button className="btn" disabled title="Publish Gold first">
-            Open Agent Studio <ArrowRight size={15} />
-          </button>
-        )}
+        <button className="btn" onClick={openAgent}>
+          Open analytics agent <ArrowRight size={15} />
+        </button>
       </div>
       {response && (
         <section className="notice">
           <b>Lineage for analytical response</b>
           <p className="lineage-question">“{response.question}”</p>
           <span className="muted">
-            This response used Healthcare Analytics v1.0 in the current
-            workspace. Counts below describe the complete dataset; the
-            highlighted metric describes its fields and transformation path.
+            {response.answer.provenance === "projected"
+              ? "This response describes a what-if projection. Published Gold remains unchanged."
+              : "This response used published Gold in the current workspace."}
+            {response.answer.provenance === "projected" &&
+              response.answer.scenarioId !== state.impact?.id &&
+              " The original preview is no longer selected; run that scenario again to inspect its comparison."}
+            The selected KPI shows its source fields and transformation path.
           </span>
         </section>
       )}
-      <section className="card">
-        <h2>Source-to-product graph</h2>
-        <p>
-          {state.gold
-            ? "Published lineage for Healthcare Analytics v1.0"
-            : "Publish Gold to complete the lineage path."}
-        </p>
-        <div className="flow">
-          {nodes.map((node, index) => (
-            <div className="flowitem" key={node.title}>
-              {index > 0 && <ArrowRight className="arrow" size={20} />}
-              <div className={`node ${node.done ? "complete" : ""}`}>
-                <div className="eyebrow">{node.title}</div>
-                <h3>{node.count}</h3>
-                <p>{node.detail}</p>
-                <span className={`pill ${node.done ? "ok" : ""}`}>
-                  {node.done ? "Available" : "Pending"}
-                </span>
-              </div>
-            </div>
-          ))}
-        </div>
-      </section>
+      <ImpactExplorer selected={kpi} select={selectKpi} />
       <section className="card">
         <h2>Stage transformation details</h2>
         <DataTable
@@ -187,32 +154,20 @@ export default function DataLineage() {
       <section className="card">
         <div className="row">
           <h2>Metric lineage · demonstration rules</h2>
-          {selected && (
-            <Link className="textbtn" to="/lineage">
-              Show all metrics
-            </Link>
-          )}
         </div>
         <DataTable
-          rows={metrics
-            .filter(
-              (metric) =>
-                !selected ||
-                metric.key === selected ||
-                !metrics.some((item) => item.key === selected),
-            )
-            .map((metric) => ({
-              "Business metric": metric.metric,
-              "Gold fields": metric.gold,
-              "Silver transformation": metric.silver,
-              "Bronze source": metric.bronze
-                .split(" + ")
-                .map(
-                  (source) =>
-                    `${CONNECTORS.find((connector) => connector.source === source)?.name} / ${source}`,
-                )
-                .join(" + "),
-            }))}
+          rows={metrics.map((metric) => ({
+            "Business metric": metric.metric,
+            "Gold fields": metric.gold,
+            "Silver transformation": metric.silver,
+            "Bronze source": metric.bronze
+              .split(" + ")
+              .map(
+                (source) =>
+                  `${CONNECTORS.find((connector) => connector.source === source)?.name} / ${source}`,
+              )
+              .join(" + "),
+          }))}
         />
       </section>
       <section className="card">

@@ -1,14 +1,11 @@
 import {
   Activity,
-  Bot,
   Database,
   GitBranch,
   Layers,
   ShieldCheck,
-  LockKeyhole,
 } from "lucide-react";
 import { NavLink } from "react-router-dom";
-import { useApp } from "../context/AppContext";
 
 export const navigation = [
   { path: "/", label: "Dashboard", short: "Bronze", icon: Database },
@@ -30,11 +27,9 @@ export const navigation = [
     short: "Lineage",
     icon: GitBranch,
   },
-  { path: "/agent", label: "Agent Studio", short: "Agent", icon: Bot },
 ];
 
 export default function Sidebar() {
-  const { state } = useApp();
   return (
     <aside>
       <div className="brand">
@@ -48,30 +43,17 @@ export default function Sidebar() {
       </div>
       <div className="navlabel">WORKSPACE</div>
       <nav id="navs" aria-label="Workspace">
-        {navigation.map(({ path, label, icon: Icon }) =>
-          path === "/agent" && !state.gold ? (
-            <span
-              key={path}
-              className="nav locked"
-              aria-disabled="true"
-              title="Publish Gold to enable Agent Studio"
-            >
-              <Icon size={19} />
-              <span>{label}</span>
-              <LockKeyhole size={13} />
-            </span>
-          ) : (
-            <NavLink
-              key={path}
-              to={path}
-              end={path === "/"}
-              className={({ isActive }) => `nav ${isActive ? "active" : ""}`}
-            >
-              <Icon size={19} />
-              <span>{label}</span>
-            </NavLink>
-          ),
-        )}
+        {navigation.map(({ path, label, icon: Icon }) => (
+          <NavLink
+            key={path}
+            to={path}
+            end={path === "/"}
+            className={({ isActive }) => `nav ${isActive ? "active" : ""}`}
+          >
+            <Icon size={19} />
+            <span>{label}</span>
+          </NavLink>
+        ))}
       </nav>
       <div className="asidefoot">
         POC 03 · Demonstration workspace
