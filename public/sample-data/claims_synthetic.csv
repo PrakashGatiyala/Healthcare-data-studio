@@ -1,0 +1,11 @@
+claim_id,patient_id,patient_name,diagnosis,practice,amount
+CLM-001,PAT-1001,Sarah Johnson,E11.9,Northside Practice,150.00
+CLM-002,PAT-1002,Marcus Chen,I10,Central Medical,95.00
+CLM-003,PAT-1003,Amara Patel,E11.9,Northside Practice,210.00
+CLM-004,PAT-1004,Lucas Rivera,J45.909,Westside Care,120.00
+CLM-005,PAT-1005,Olivia Reed,E10.9,Central Medical,180.00
+CLM-006,PAT-1006,Noah Brooks,I10,Westside Care,105.00
+CLM-007,PAT-1007,Isla Morgan,E11.9,Northside Practice,160.00
+CLM-008,PAT-1008,Ethan Davis,E78.5,Central Medical,80.00
+CLM-009,PAT-1001,Sarah Johnson,E11.9,Northside Practice,75.00
+CLM-009,PAT-1001,Sarah Johnson,E11.9,Northside Practice,75.00

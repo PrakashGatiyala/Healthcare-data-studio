@@ -1,0 +1,4 @@
+[
+  {"patient_id":"JSON-001","patient_name":"Avery Sample","dob":"1985-03-12","diagnosis":"E11.9","practice":"Demo Practice"},
+  {"patient_id":"JSON-002","patient_name":"Riley Example","dob":"1978-10-04","diagnosis":"I10","practice":"Demo Practice"}
+]
