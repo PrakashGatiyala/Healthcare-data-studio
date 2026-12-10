@@ -13,7 +13,24 @@ npm test
 npm run build
 ```
 
-Vite prints the local address. Static hosting needs an `index.html` fallback for `/silver`, `/gold`, `/lineage` and the legacy `/agent` redirect. No backend, external credentials, remote model or graph database is required. Application requests load bundled same-origin fixtures only.
+Vite prints the local address. Development uses normal browser routes. Production uses hash routes (`#/silver`, `#/gold`, `#/lineage` and the legacy `#/agent` redirect), so refreshing a route works on GitHub Pages without server rewrites. No backend, external credentials, remote model or graph database is required. Application requests load bundled same-origin fixtures only.
+
+## GitHub Pages deployment
+
+Repository: [PrakashGatiyala/Healthcare-data-studio](https://github.com/PrakashGatiyala/Healthcare-data-studio). Deployments run from **main** using `.github/workflows/deploy.yml`: install locked dependencies, run tests, build, then publish `dist` to the `github-pages` environment.
+
+Site: [HealthData Studio](https://prakashgatiyala.github.io/Healthcare-data-studio/). Example route: `/Healthcare-data-studio/#/silver`.
+
+In GitHub **Settings → Pages**, choose **GitHub Actions** as the publishing source. Future updates deploy automatically after `git push origin main`; failed tests/builds stop publication. Workflow runs and the deployed URL appear in the repository’s **Actions** tab.
+
+To preview the exact production paths locally:
+
+```bash
+npm run build
+npm run preview
+```
+
+Open the preview server’s `/Healthcare-data-studio/` path. The production base path is case-sensitive. Bundled source files use the same base, and the skip-to-content link preserves the current hash route. If the GitHub repository name changes, update the production `base` in `vite.config.ts`.
 
 ## Walkthrough
 

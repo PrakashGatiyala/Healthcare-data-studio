@@ -17,7 +17,16 @@ export default function Layout() {
   const done = [state.bronze, state.silver, state.gold, state.gold];
   return (
     <>
-      <a className="skiplink" href="#page-content">
+      <a
+        className="skiplink"
+        href="#page-content"
+        onClick={(event) => {
+          event.preventDefault();
+          const target = document.getElementById("page-content");
+          target?.focus();
+          target?.scrollIntoView({ block: "start" });
+        }}
+      >
         Skip to content
       </a>
       <Sidebar />
