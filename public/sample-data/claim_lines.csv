@@ -1,0 +1,11 @@
+claim_id,line_number,service_category,submitted_amount
+CLM-001,1,Consultation,100.00
+CLM-001,2,Laboratory,50.00
+CLM-002,1,Consultation,95.00
+CLM-003,1,Consultation,130.00
+CLM-003,2,Laboratory,80.00
+CLM-004,1,Consultation,120.00
+CLM-005,1,Consultation,180.00
+CLM-006,1,Consultation,105.00
+CLM-007,1,Consultation,160.00
+CLM-009,1,Consultation,75.00

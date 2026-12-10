@@ -8,16 +8,16 @@ import {
 import { NavLink } from "react-router-dom";
 
 export const navigation = [
-  { path: "/", label: "Dashboard", short: "Bronze", icon: Database },
+  { path: "/", label: "Sources & ingestion", short: "Bronze", icon: Database },
   {
     path: "/silver",
-    label: "Silver processing",
+    label: "Master data",
     short: "Silver",
     icon: Layers,
   },
   {
     path: "/gold",
-    label: "Gold publication",
+    label: "Data products",
     short: "Gold",
     icon: ShieldCheck,
   },
@@ -56,7 +56,7 @@ export default function Sidebar() {
         ))}
       </nav>
       <div className="asidefoot">
-        POC 03 · Demonstration workspace
+        Data modeling → trusted answers
         <br />
         Synthetic data only
       </div>

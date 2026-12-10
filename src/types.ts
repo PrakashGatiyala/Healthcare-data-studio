@@ -1,5 +1,15 @@
-export type Source = "EHR" | "Claims" | "Pharmacy";
-export type ConnectorId = "salesforce" | "siebel" | "sap";
+import type {
+  DatasetKind,
+  DomainSilver,
+  ProductBundle,
+  ProductImpact,
+  ProductScenario,
+  Layer,
+  AnswerTrace,
+  DemoMatchingModel,
+} from "./domain";
+export type Source = "EHR" | "Claims" | "Pharmacy" | "Membership";
+export type ConnectorId = "salesforce" | "siebel" | "sap" | "membership";
 export type ConnectorStatus =
   "disconnected" | "connecting" | "scanning" | "ready" | "error";
 export interface ConnectorDefinition {
@@ -37,6 +47,7 @@ export interface SourceFile {
   name: string;
   size: number;
   rows: DataRow[];
+  datasetKind?: DatasetKind;
 }
 export interface MasterRecord {
   id: string;
@@ -68,6 +79,7 @@ export interface MasterRecord {
   confidence: number;
 }
 export interface ReviewCase {
+  model?: DemoMatchingModel;
   id: string;
   leftId: string;
   rightId: string;
@@ -99,6 +111,14 @@ export interface ProcessingResult {
   validations: SilverValidation[];
 }
 export interface CanonicalFields {
+  member_id: string | null;
+  payer_id: string | null;
+  provider_id: string | null;
+  service_date: string | null;
+  allowed_amount: string | null;
+  paid_amount: string | null;
+  outcome: string | null;
+  enterprise_person_key: string | null;
   patient_id: string | null;
   patient_name: string | null;
   dob: string | null;
@@ -261,6 +281,8 @@ export interface PrivacyValidation {
 }
 export interface AnalyticsResult {
   text: string;
+  trace?: AnswerTrace;
+  productMetric?: string;
   kind:
     "calculated" | "blocked" | "unsupported" | "explanation" | "clarification";
   intent?: AnalyticsIntent;
@@ -279,6 +301,15 @@ export interface ChatMessage {
   answer: AnalyticsResult;
 }
 export interface AppState {
+  domain: DomainSilver | null;
+  products: ProductBundle | null;
+  productImpact: ProductImpact | null;
+  inspector: {
+    layer: Layer;
+    tab: "model" | "rules" | "evidence" | "production";
+    focus?: string;
+  } | null;
+  guided: boolean;
   connectors: ConnectorState[];
   files: SourceFile[];
   bronze: boolean;
@@ -288,7 +319,6 @@ export interface AppState {
   privacy: PrivacyResult | null;
   gold: boolean;
   chat: ChatMessage[];
-  impact: ImpactResult | null;
   agent: { mode: "closed" | "docked" | "expanded"; draft: string };
 }
 
@@ -368,3 +398,5 @@ export interface AgentQueryContext {
   previousScenarioId?: string;
   impact?: AgentImpact | null;
 }
+
+export type { ProductScenario };

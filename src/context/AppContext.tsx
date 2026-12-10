@@ -10,11 +10,27 @@ import type {
   ConnectorId,
   PrivacyOptions,
   ReviewCase,
-  ImpactScenario,
 } from "../types";
+import type { Layer, ProductId, ProductScenario } from "../domain";
+import {
+  buildDomainSilver,
+  buildProducts,
+  publishProduct,
+  canPublishProduct,
+} from "../services/domainService";
+import {
+  answerQuestion,
+  productSnapshotForAgent,
+} from "../services/agentService";
+import { previewProductImpact } from "../services/productImpact";
 import * as service from "../services/mockService";
 
 const initialState = (): AppState => ({
+  domain: null,
+  products: null,
+  productImpact: null,
+  inspector: null,
+  guided: false,
   connectors: service.CONNECTORS.map(({ id }) => ({
     id,
     status: "disconnected",
@@ -30,13 +46,13 @@ const initialState = (): AppState => ({
   privacy: null,
   gold: false,
   chat: [],
-  impact: null,
   agent: { mode: "closed", draft: "" },
 });
 const invalidate = (state: AppState): AppState => ({
   ...initialState(),
   files: state.files,
   connectors: state.connectors,
+  guided: state.guided,
   agent: { ...state.agent, draft: "" },
 });
 function useAppState() {
@@ -237,38 +253,47 @@ function useAppState() {
         async () => {
           if (!state.bronze)
             throw new Error("Ingest source files into Bronze first.");
+          const processing = await service.processSilver(state.files);
           return {
-            processing: await service.processSilver(state.files),
+            processing,
+            domain: buildDomainSilver(state.files, processing),
             silver: false,
             privacy: null,
             gold: false,
             chat: [],
-            impact: null,
+            products: null,
+            productImpact: null,
           };
         },
         "Demo processing complete. Review the consolidated records and any identity conflicts.",
       ),
     review: (id: string, decision: ReviewCase["decision"]) => {
       if (running.current || state.silver) return;
-      setState((previous) =>
-        previous.processing
-          ? {
-              ...previous,
-              processing: service.applyReviews({
-                ...previous.processing,
-                reviews: previous.processing.reviews.map((item) =>
-                  item.id === id ? { ...item, decision } : item,
-                ),
-              }),
-              silver: false,
-              privacy: null,
-              gold: false,
-              chat: [],
-              impact: null,
-              agent: { ...previous.agent, draft: "" },
-            }
-          : previous,
-      );
+      setState((previous) => {
+        if (!previous.processing) return previous;
+        const processing = service.applyReviews({
+          ...previous.processing,
+          reviews: previous.processing.reviews.map((item) =>
+            item.id === id ? { ...item, decision } : item,
+          ),
+        });
+        return {
+          ...previous,
+          processing,
+          domain: buildDomainSilver(
+            previous.files,
+            processing,
+            previous.domain,
+          ),
+          silver: false,
+          privacy: null,
+          gold: false,
+          products: null,
+          productImpact: null,
+          chat: [],
+          agent: { ...previous.agent, draft: "" },
+        };
+      });
       setNotice(
         decision === "approved"
           ? "Merge approved. Master records updated."
@@ -288,28 +313,11 @@ function useAppState() {
             privacy: null,
             gold: false,
             chat: [],
-            impact: null,
+            products: null,
+            productImpact: null,
           };
         },
-        "Silver published. Continue to Gold privacy processing.",
-      ),
-    privacy: (options: PrivacyOptions) =>
-      execute(
-        "Running privacy processing",
-        async () => {
-          if (!state.silver || !state.processing)
-            throw new Error("Publish Silver first.");
-          return {
-            privacy: await service.processPrivacy(
-              state.processing.records,
-              options,
-            ),
-            gold: false,
-            chat: [],
-            impact: null,
-          };
-        },
-        "Demo privacy processing complete. Review the transformation and validation results.",
+        "Silver published. Build and validate the domain products in Gold.",
       ),
     setPrivacyOptions: (options: PrivacyOptions) => {
       if (running.current) return;
@@ -319,25 +327,112 @@ function useAppState() {
         privacy: null,
         gold: false,
         chat: [],
-        impact: null,
+        products: null,
+        productImpact: null,
         agent: { ...previous.agent, draft: "" },
       }));
       setNotice("Privacy options changed. Run privacy processing again.");
       setError("");
     },
+    buildGoldProducts: () =>
+      execute(
+        "Building Gold products",
+        async () => {
+          if (!state.silver || !state.processing || !state.domain)
+            throw new Error("Publish Silver first.");
+          const privacy = await service.processPrivacy(
+            state.processing.records,
+            state.privacyOptions,
+            new Date(`${state.domain.asOf}T00:00:00Z`),
+          );
+          return {
+            privacy,
+            products: buildProducts(
+              state.files,
+              state.processing,
+              state.domain,
+              privacy,
+            ),
+            gold: false,
+            productImpact: null,
+            chat: [],
+          };
+        },
+        "Product candidates built. Inspect each contract before publication.",
+      ),
+    publishDataProduct: (id: ProductId) =>
+      execute(
+        "Publishing data product",
+        async () => {
+          if (!state.silver || !state.products)
+            throw new Error("Build candidates from published Silver first.");
+          const products = publishProduct(state.products, id);
+          return {
+            products,
+            gold: products.member360.published || products.claims360.published,
+            productImpact: null,
+            chat: [],
+          };
+        },
+        "Data product published. Its governed aggregate tools are now available to the agent.",
+      ),
     publishGold: () =>
       execute(
-        "Publishing Gold",
+        "Publishing ready products",
         async () => {
-          if (!state.silver) throw new Error("Publish Silver first.");
-          await service.publishGoldResult(state.privacy);
-          return { gold: true };
+          if (!state.silver || !state.products)
+            throw new Error("Build product candidates first.");
+          let products = state.products;
+          for (const id of ["member360", "claims360"] as const)
+            if (canPublishProduct(products, id))
+              products = publishProduct(products, id);
+          if (!products.member360.published && !products.claims360.published)
+            throw new Error("No product passes publication checks.");
+          return { products, gold: true, productImpact: null, chat: [] };
         },
-        "Gold published. The analytics agent is now connected.",
+        "Ready Gold products published.",
+      ),
+    openInspector: (
+      layer: Layer,
+      tab: NonNullable<AppState["inspector"]>["tab"] = "model",
+      focus?: string,
+    ) =>
+      setState((previous) => ({
+        ...previous,
+        inspector: { layer, tab, focus },
+        agent: { ...previous.agent, mode: "closed" },
+      })),
+    closeInspector: () =>
+      setState((previous) => ({ ...previous, inspector: null })),
+    setGuided: (guided: boolean) =>
+      setState((previous) => ({ ...previous, guided })),
+    previewProducts: (scenario: ProductScenario) =>
+      execute(
+        "Calculating product impact",
+        async () => {
+          if (
+            !state.products ||
+            !state.processing ||
+            !state.privacy ||
+            !state.silver
+          )
+            throw new Error("Publish a Gold product first.");
+          return {
+            productImpact: await previewProductImpact(
+              state.files,
+              state.processing,
+              state.privacy,
+              state.products,
+              scenario,
+            ),
+          };
+        },
+        "What-if preview ready. Published products remain unchanged.",
       ),
     openAgent: () =>
       setState((previous) => ({
         ...previous,
+        inspector: null,
         agent: {
           ...previous.agent,
           mode: previous.agent.mode === "expanded" ? "expanded" : "docked",
@@ -355,25 +450,11 @@ function useAppState() {
       })),
     clearImpact: () => {
       if (running.current) return;
-      setState((previous) => ({ ...previous, impact: null }));
+      setState((previous) => ({
+        ...previous,
+        productImpact: null,
+      }));
     },
-    previewImpact: (scenario: ImpactScenario) =>
-      execute(
-        "Calculating lineage impact",
-        async () => {
-          if (!state.gold || !state.processing || !state.privacy)
-            throw new Error("Publish Gold before previewing KPI impacts.");
-          return {
-            impact: await service.previewImpact(
-              state.files,
-              state.processing,
-              state.privacy,
-              scenario,
-            ),
-          };
-        },
-        "What-if preview ready. Published data has not changed.",
-      ),
     ask: (question: string) =>
       execute(
         "Running analytics agent",
@@ -383,26 +464,23 @@ function useAppState() {
           const previousAnswer = state.chat
             .filter((message) => message.answer.kind === "calculated")
             .at(-1)?.answer;
-          const answer = await service.runAnalytics(
-            question.trim(),
-            state.gold ? state.privacy?.records || [] : [],
-            {
-              published: state.gold,
-              previousIntent: previousAnswer?.intent,
-              previousProvenance: previousAnswer?.provenance,
-              previousScenarioId: previousAnswer?.scenarioId,
-              impact: state.impact
-                ? {
-                    id: state.impact.id,
-                    title: state.impact.title,
-                    baseline: state.impact.baseline,
-                    projected: state.impact.projected,
-                    comparisons: state.impact.comparisons,
-                    blockedReason: state.impact.blockedReason,
-                  }
-                : null,
-            },
-          );
+          const products = productSnapshotForAgent(state.products);
+          const impact = state.productImpact
+            ? {
+                id: state.productImpact.id,
+                title: state.productImpact.title,
+                scenario: state.productImpact.scenario,
+                comparisons: state.productImpact.comparisons,
+                categories: state.productImpact.categories,
+                projected: state.productImpact.projected,
+                blocked: state.productImpact.blocked,
+              }
+            : null;
+          const answer = await answerQuestion(question.trim(), {
+            products,
+            impact,
+            previous: previousAnswer,
+          });
           return {
             chat: [
               ...state.chat,

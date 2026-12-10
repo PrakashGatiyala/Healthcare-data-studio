@@ -107,15 +107,16 @@ export default function FloatingAgent() {
   }
   const examples = state.gold
     ? [
-        "How many patients are in Gold?",
-        "Show counts by diagnosis",
-        "Show the therapy-switch demo proxy",
-        ...(state.impact ? ["Why did the KPIs change?"] : []),
+        "How many members have active coverage?",
+        "What are submitted, allowed and paid amounts?",
+        "How many members have diabetes?",
+        "Explain the Member 360 ontology",
+        ...(state.productImpact ? ["Why did the KPIs change?"] : []),
       ]
     : [
-        "How do connector checks work?",
-        "Explain Silver deduplication",
-        "How does Gold privacy work?",
+        "Explain the Silver golden record",
+        "How does identity matching work?",
+        "Explain production architecture",
       ];
   return (
     <>
@@ -191,7 +192,7 @@ export default function FloatingAgent() {
             </div>
           </div>
           <div className="agent-local">
-            Local demonstration rules · Aggregate answers · No LLM
+            Actual local retrieval + typed tools · Simulated generation
           </div>
           <div
             ref={messages}
@@ -205,8 +206,9 @@ export default function FloatingAgent() {
               <div className="agent-welcome">
                 <h2>What would you like to explore?</h2>
                 <p>
-                  Ask about the workflow or published dataset. Follow up with a
-                  breakdown or explore a lineage impact preview.
+                  Explore the model and business rules, or ask a question about
+                  published Member 360 and Claims 360. Inspect the evidence
+                  behind each answer.
                 </p>
                 <div className="suggest vertical">
                   {examples.map((example) => (
@@ -285,11 +287,66 @@ export default function FloatingAgent() {
                       empty="No matching categories."
                     />
                   )}
+                  {message.answer.trace && (
+                    <details className="answer-trace">
+                      <summary>How this answer was produced</summary>
+                      <p>
+                        <b>Generation:</b> {message.answer.trace.generation}
+                      </p>
+                      <p>
+                        <b>Concepts:</b>{" "}
+                        {message.answer.trace.concepts.join(", ") ||
+                          "Lexical knowledge lookup"}
+                      </p>
+                      <p>
+                        <b>Related concepts:</b>{" "}
+                        {message.answer.trace.expandedConcepts.join(", ") ||
+                          "None"}
+                      </p>
+                      <p>
+                        <b>Tool:</b>{" "}
+                        {message.answer.trace.tool || "No numeric tool used"}
+                      </p>
+                      <pre>
+                        {JSON.stringify(
+                          message.answer.trace.parameters,
+                          null,
+                          2,
+                        )}
+                      </pre>
+                      <p>
+                        <b>Product snapshots:</b>{" "}
+                        {message.answer.trace.productSnapshots.join(", ") ||
+                          "Knowledge only"}
+                      </p>
+                      {message.answer.trace.retrieval.map((hit) => (
+                        <div className="retrieval-hit" key={hit.id}>
+                          <b>
+                            {hit.id} · {hit.title}
+                          </b>
+                          <small>
+                            {hit.version} · rank {hit.score}
+                          </small>
+                          <p>{hit.text}</p>
+                          <small>{hit.source}</small>
+                        </div>
+                      ))}
+                    </details>
+                  )}
+                  {!!message.answer.trace?.retrieval.length && (
+                    <div className="answer-citations">
+                      {message.answer.trace.retrieval.map((hit) => (
+                        <span key={hit.id} title={hit.text}>
+                          [{hit.id}]
+                        </span>
+                      ))}
+                    </div>
+                  )}
                   {message.answer.kind === "calculated" && (
                     <Link
                       className="textbtn lineagelink"
                       onClick={() => setAgentMode("closed")}
-                      to={`/lineage?metric=${message.answer.lineage}&kpi=${message.answer.kpi || "patients"}&response=${message.id}`}
+                      to={`/lineage?measure=${message.answer.productMetric || "members"}&response=${message.id}`}
                     >
                       <GitBranch size={14} /> View response lineage
                     </Link>

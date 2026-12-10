@@ -5,6 +5,8 @@ import { useApp } from "../context/AppContext";
 import Sidebar, { navigation } from "./Sidebar";
 import Header from "./Header";
 import FloatingAgent from "./FloatingAgent";
+import DesignInspector from "./DesignInspector";
+import GuidedWalkthrough from "./GuidedWalkthrough";
 
 export default function Layout() {
   const { state, busy, error, notice, dismiss } = useApp();
@@ -67,6 +69,7 @@ export default function Layout() {
               </button>
             </div>
           )}
+          <GuidedWalkthrough />
           <div id="page-content" tabIndex={-1}>
             <Outlet />
           </div>
@@ -79,6 +82,7 @@ export default function Layout() {
         </div>
       </main>
       <FloatingAgent />
+      <DesignInspector />
     </>
   );
 }

@@ -1,0 +1,74 @@
+[
+  {
+    "coverage_id": "COV-001",
+    "member_id": "MEM-001",
+    "payer_id": "PAYER-DEMO",
+    "start_date": "2026-01-01",
+    "end_date": "2026-06-30",
+    "plan": "Demo Health PPO"
+  },
+  {
+    "coverage_id": "COV-002",
+    "member_id": "MEM-002",
+    "payer_id": "PAYER-DEMO",
+    "start_date": "2026-01-01",
+    "end_date": "2026-12-31",
+    "plan": "Demo Health PPO"
+  },
+  {
+    "coverage_id": "COV-003",
+    "member_id": "MEM-003",
+    "payer_id": "PAYER-DEMO",
+    "start_date": "2026-01-01",
+    "end_date": "2026-12-31",
+    "plan": "Demo Health PPO"
+  },
+  {
+    "coverage_id": "COV-004",
+    "member_id": "MEM-004",
+    "payer_id": "PAYER-DEMO",
+    "start_date": "2026-01-01",
+    "end_date": "2026-10-31",
+    "plan": "Demo Health PPO"
+  },
+  {
+    "coverage_id": "COV-005",
+    "member_id": "MEM-005",
+    "payer_id": "PAYER-DEMO",
+    "start_date": "2026-01-01",
+    "end_date": "2026-12-31",
+    "plan": "Demo Health PPO"
+  },
+  {
+    "coverage_id": "COV-006",
+    "member_id": "MEM-006",
+    "payer_id": "PAYER-DEMO",
+    "start_date": "2026-01-01",
+    "end_date": "2026-12-31",
+    "plan": "Demo Health PPO"
+  },
+  {
+    "coverage_id": "COV-007",
+    "member_id": "MEM-007",
+    "payer_id": "PAYER-DEMO",
+    "start_date": "2026-01-01",
+    "end_date": "2026-12-31",
+    "plan": "Demo Health PPO"
+  },
+  {
+    "coverage_id": "COV-008",
+    "member_id": "MEM-008",
+    "payer_id": "PAYER-DEMO",
+    "start_date": "2026-01-01",
+    "end_date": "2026-12-31",
+    "plan": "Demo Health PPO"
+  },
+  {
+    "coverage_id": "COV-009",
+    "member_id": "MEM-001",
+    "payer_id": "PAYER-DEMO",
+    "start_date": "2026-07-01",
+    "end_date": "2026-12-31",
+    "plan": "Demo Health PPO"
+  }
+]

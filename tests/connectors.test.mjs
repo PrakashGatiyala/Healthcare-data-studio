@@ -1,22 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
-import ts from "typescript";
-
-// Transpile the standalone service in memory so these checks also run on Node 20.
-const serviceSource = await readFile(
-  new URL("../src/services/mockService.ts", import.meta.url),
-  "utf8",
-);
-const { outputText } = ts.transpileModule(serviceSource, {
-  compilerOptions: {
-    module: ts.ModuleKind.ESNext,
-    target: ts.ScriptTarget.ES2022,
-  },
-});
-const service = await import(
-  `data:text/javascript;base64,${Buffer.from(outputText).toString("base64")}`
-);
+import { service } from "./helpers/service.mjs";
 
 function fixtureFetch(input) {
   const name = String(input).split("/").at(-1);
@@ -53,7 +38,7 @@ test("connector inspection and downstream workflow", async (suite) => {
   );
 
   await suite.test(
-    "all sources reconcile to five checked files and 26 valid rows",
+    "four sources reconcile to nine checked files and 56 raw rows",
     async () => {
       scans = await Promise.all(
         service.CONNECTORS.map(async ({ id }) => {
@@ -65,11 +50,11 @@ test("connector inspection and downstream workflow", async (suite) => {
         scans.flatMap((scan) => scan.inspections),
       );
       assert.deepEqual(counts, {
-        checked: 5,
-        valid: 3,
+        checked: 9,
+        valid: 7,
         corrupted: 1,
         unsupported: 1,
-        records: 26,
+        records: 56,
       });
       assert.equal(
         counts.checked,
@@ -77,13 +62,16 @@ test("connector inspection and downstream workflow", async (suite) => {
       );
       assert.deepEqual(
         scans.map((scan) => scan.files[0].connectorId),
-        ["salesforce", "siebel", "sap"],
+        ["salesforce", "siebel", "sap", "membership"],
       );
       assert.equal(scans[0].inspections[1].status, "corrupted");
       assert.match(scans[0].inspections[1].reason, /JSON is not valid/);
-      assert.equal(scans[1].inspections[1].status, "unsupported");
-      assert.match(scans[1].inspections[1].reason, /Only CSV and JSON/);
-      for (const scan of scans) assert.equal(scan.files.length, 1);
+      assert.equal(scans[1].inspections[3].status, "unsupported");
+      assert.match(scans[1].inspections[3].reason, /Only CSV and JSON/);
+      assert.deepEqual(
+        scans.map((scan) => scan.files.length),
+        [1, 3, 1, 2],
+      );
     },
   );
 
@@ -97,7 +85,7 @@ test("connector inspection and downstream workflow", async (suite) => {
               .flatMap((file) => file.rows)
               .filter((row) => row.patient_id === "PAT-1001").length,
         ),
-        [1, 3, 2],
+        [1, 3, 2, 0],
       );
     },
   );
@@ -395,16 +383,22 @@ test("connector inspection and downstream workflow", async (suite) => {
     },
   );
   await suite.test(
-    "shared IDs with conflicting DOBs are separated for manual review",
+    "verified enterprise links with conflicting DOBs require manual review",
     async () => {
       const result = await service.processSilver([
         sourceFile("EHR", [
-          { patient_id: "A", patient_name: "Jordan Sample", dob: "1980-01-01" },
+          {
+            patient_id: "A",
+            enterprise_person_key: "ENT-JORDAN",
+            patient_name: "Jordan Sample",
+            dob: "1980-01-01",
+          },
         ]),
         sourceFile("Claims", [
           {
             patient_id: "A",
             patient_name: "Jordan Sample",
+            enterprise_person_key: "ENT-JORDAN",
             dob: "1981-01-01",
             claim_id: "C-1",
             amount: "1",
@@ -413,7 +407,7 @@ test("connector inspection and downstream workflow", async (suite) => {
       ]);
       assert.equal(result.baseRecords.length, 2);
       assert.equal(result.reviews.length, 1);
-      assert.match(result.reviews[0].reason, /Shared patient ID/);
+      assert.match(result.reviews[0].reason, /Verified enterprise identity/);
       assert.ok(
         result.reviews[0].evidence.some((item) =>
           item.result.includes("Conflict"),
@@ -457,6 +451,8 @@ test("connector inspection and downstream workflow", async (suite) => {
           },
         ]),
       ];
+      for (const file of files)
+        for (const row of file.rows) row.enterprise_person_key = "ENT-FALLBACK";
       const result = await service.processSilver(files);
       assert.equal(result.records[0].email, "first@example.invalid");
       assert.equal(result.records[0].name, "Priority Patient");

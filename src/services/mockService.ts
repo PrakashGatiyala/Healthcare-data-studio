@@ -1,3 +1,5 @@
+import { datasetKind, isClinicalDataset } from "../model/registry";
+import { nameSimilarity, scoreCandidate } from "./matching";
 import type {
   AnalyticsResult,
   AnalyticsSnapshot,
@@ -50,15 +52,20 @@ export const CONNECTORS: ConnectorDefinition[] = [
     id: "salesforce",
     name: "Salesforce",
     source: "EHR",
-    description: "Patient, provider and encounter records",
+    description: "Patient demographics and diagnosis codes",
     extracts: ["ehr_synthetic.csv", "ehr_corrupted.json"],
   },
   {
     id: "siebel",
     name: "Oracle Siebel",
     source: "Claims",
-    description: "Medical claims and practice attribution",
-    extracts: ["claims_synthetic.csv", "claims_unsupported.xml"],
+    description: "Claim headers, service lines and provider reference data",
+    extracts: [
+      "claims_synthetic.csv",
+      "claim_lines.csv",
+      "providers.csv",
+      "claims_unsupported.xml",
+    ],
   },
   {
     id: "sap",
@@ -66,6 +73,13 @@ export const CONNECTORS: ConnectorDefinition[] = [
     source: "Pharmacy",
     description: "Medication dispense history",
     extracts: ["pharmacy_synthetic.csv"],
+  },
+  {
+    id: "membership",
+    name: "Membership & Eligibility",
+    source: "Membership",
+    description: "Authoritative payer members and coverage periods",
+    extracts: ["members.json", "coverage.json"],
   },
 ];
 
@@ -246,6 +260,7 @@ export async function scanSource(
           name,
           size,
           rows,
+          datasetKind: datasetKind({ name, source: connector.source }),
         };
         return {
           inspection: { ...inspection, recordCount: rows.length },
@@ -284,6 +299,7 @@ const sourcePriority: Record<Source, number> = {
   EHR: 0,
   Claims: 1,
   Pharmacy: 2,
+  Membership: 3,
 };
 const collapse = (value: string) => value.trim().replace(/\s+/g, " ");
 const normalizeKey = (value: string) =>
@@ -292,6 +308,14 @@ const normalizeKey = (value: string) =>
     .toLowerCase()
     .replace(/[\s-]+/g, "_");
 const aliases: Record<CanonicalField, string[]> = {
+  member_id: ["member_id"],
+  payer_id: ["payer_id"],
+  provider_id: ["provider_id"],
+  service_date: ["service_date"],
+  allowed_amount: ["allowed_amount"],
+  paid_amount: ["paid_amount"],
+  outcome: ["outcome"],
+  enterprise_person_key: ["enterprise_person_key"],
   patient_id: ["patient_id", "patientid", "patient_identifier"],
   patient_name: ["full_name__c", "patient_name", "name", "full_name"],
   dob: ["birth_date__c", "dob", "date_of_birth", "birth_date"],
@@ -449,9 +473,9 @@ export const SILVER_STEPS: Omit<
     id: "matching",
     title: "Patient identity matching",
     rules: [
-      "Link shared patient IDs when supplied DOB values do not conflict. Missing DOB alone does not contradict an ID link.",
-      "Separate shared IDs with conflicting DOBs and require review. Different IDs with name similarity ≥75 enter the queue with DOB evidence.",
-      "Candidate score = name similarity +10 for an equal supplied DOB, capped at 99. Name similarity alone never triggers an automatic merge.",
+      "ID-001: link only supplied verified enterprise keys with nonconflicting DOB evidence; native identifiers remain source-scoped.",
+      "ID-002: compare name, DOB and available contacts with a versioned simulated feature-weighted model. Conflicting DOBs require manual verification.",
+      "Name weight 40, DOB 40, phone 10, email 10. Missing features contribute zero. Scores are not calibrated probabilities and never automatically merge different-ID candidates.",
     ],
   },
   {
@@ -497,28 +521,6 @@ function normalizedPhone(value: string): string | null {
   if (digits.length === 10) return `+1${digits}`;
   if (digits.length === 11 && digits.startsWith("1")) return `+${digits}`;
   return null;
-}
-function nameSimilarity(a: string, b: string) {
-  a = a.toLowerCase().replace(/[^a-z0-9]/g, "");
-  b = b.toLowerCase().replace(/[^a-z0-9]/g, "");
-  if (!a || !b) return 0;
-  const distances = Array.from({ length: b.length + 1 }, (_, i) => i);
-  for (let i = 1; i <= a.length; i++) {
-    let previous = distances[0];
-    distances[0] = i;
-    for (let j = 1; j <= b.length; j++) {
-      const saved = distances[j];
-      distances[j] = Math.min(
-        distances[j] + 1,
-        distances[j - 1] + 1,
-        previous + (a[i - 1] === b[j - 1] ? 0 : 1),
-      );
-      previous = saved;
-    }
-  }
-  return Math.round(
-    (1 - distances[b.length] / Math.max(a.length, b.length)) * 100,
-  );
 }
 
 function canonicalize(
@@ -643,7 +645,7 @@ function cleanse(
       fields.diagnosis.toUpperCase(),
       "Uppercase diagnosis label (not clinical code validation)",
     );
-  for (const field of ["dob", "dispense_date"] as const) {
+  for (const field of ["dob", "dispense_date", "service_date"] as const) {
     if (!fields[field]) continue;
     const date = validDate(fields[field]);
     if (date)
@@ -1144,13 +1146,18 @@ export function applyReviews(result: ProcessingResult): ProcessingResult {
     result.duplicates,
   );
   const stages = result.stages.map((stage) =>
-    stage.id === "survivorship"
+    stage.id === "matching"
       ? {
           ...stage,
-          outputCount: built.records.length,
-          summary: `${result.reviews.filter((item) => item.decision === "approved").length} approved merges; ${result.reviews.filter((item) => item.decision === "rejected").length} rejected candidates; ${result.reviews.filter((item) => !item.decision).length} pending. Field selection rebuilt from retained source rows.`,
+          summary: `${result.reviews.length} identity candidates; ${result.reviews.filter((item) => !item.decision).length} pending stewardship decisions. Exact links use verified enterprise crosswalks.`,
         }
-      : stage,
+      : stage.id === "survivorship"
+        ? {
+            ...stage,
+            outputCount: built.records.length,
+            summary: `${result.reviews.filter((item) => item.decision === "approved").length} approved merges; ${result.reviews.filter((item) => item.decision === "rejected").length} rejected candidates; ${result.reviews.filter((item) => !item.decision).length} pending. Field selection rebuilt from retained source rows.`,
+          }
+        : stage,
   );
   const updated = { ...result, ...built, stages };
   return { ...updated, validations: validateSilver(updated) };
@@ -1163,6 +1170,7 @@ export async function processSilver(
   const issues: ProcessingIssue[] = [],
     changes: FieldChange[] = [];
   const canonicalRows = files
+    .filter(isClinicalDataset)
     .flatMap((file) =>
       file.rows.map((raw, index) => canonicalize(file, raw, index, issues)),
     )
@@ -1213,14 +1221,24 @@ export async function processSilver(
   retainedRows.sort(compareRows);
   const byPatient = new Map<string, CanonicalRow[]>();
   for (const row of retainedRows)
-    byPatient.set(row.fields.patient_id!, [
-      ...(byPatient.get(row.fields.patient_id!) || []),
-      row,
-    ]);
+    byPatient.set(
+      row.fields.enterprise_person_key
+        ? `enterprise:${row.fields.enterprise_person_key}`
+        : `${row.connectorId}:${row.fields.patient_id}`,
+      [
+        ...(byPatient.get(
+          row.fields.enterprise_person_key
+            ? `enterprise:${row.fields.enterprise_person_key}`
+            : `${row.connectorId}:${row.fields.patient_id}`,
+        ) || []),
+        row,
+      ],
+    );
   const groups: { patientId: string; rows: CanonicalRow[] }[] = [];
-  for (const [patientId, rows] of [...byPatient].sort(([a], [b]) =>
+  for (const [, rows] of [...byPatient].sort(([a], [b]) =>
     a.localeCompare(b),
   )) {
+    const patientId = [...rows].sort(compareRows)[0].fields.patient_id!;
     const dobs = unique(rows.map((row) => row.fields.dob).filter(Boolean));
     if (dobs.length <= 1) groups.push({ patientId, rows });
     else {
@@ -1235,9 +1253,28 @@ export async function processSilver(
     }
   }
   const built = buildMasters(
-    groups.map((group, index) => ({
+    groups.map((group) => ({
       ...group,
-      id: `HCP-${String(index + 1).padStart(4, "0")}`,
+      id: (() => {
+        const anchor = (rows: CanonicalRow[]) =>
+          rows
+            .map(
+              (row) =>
+                row.fields.enterprise_person_key ||
+                `${row.connectorId}-${row.fields.patient_id}`,
+            )
+            .sort()[0];
+        const key = anchor(group.rows);
+        if (groups.filter((other) => anchor(other.rows) === key).length === 1)
+          return `HCP-${key}`;
+        let suffix = 2166136261;
+        for (const char of group.rows
+          .map((row) => row.fields.dob || "undated")
+          .sort()
+          .join("|"))
+          suffix = Math.imul(suffix ^ char.charCodeAt(0), 16777619);
+        return `HCP-${key}-conflict-${(suffix >>> 0).toString(16)}`;
+      })(),
       confidence: group.rows.length > 1 ? 100 : 0,
     })),
     duplicates,
@@ -1249,7 +1286,21 @@ export async function processSilver(
         right = built.records[j];
       const similarity = nameSimilarity(left.name, right.name),
         sharedId = left.patientId === right.patientId;
-      if (!sharedId && similarity < 75) continue;
+      const model = scoreCandidate(left, right);
+      const keys = (record: MasterRecord) =>
+        unique(
+          record.canonicalRowIds
+            .map(
+              (id) =>
+                retainedRows.find((row) => row.id === id)?.fields
+                  .enterprise_person_key,
+            )
+            .filter(Boolean),
+        );
+      const sharedEnterprise = keys(left).some((key) =>
+        keys(right).includes(key),
+      );
+      if (!sharedEnterprise && model.score < 60) continue;
       const sameDob = !!left.dob && left.dob === right.dob;
       reviews.push({
         id: `review-${left.id}-${right.id}`,
@@ -1257,11 +1308,12 @@ export async function processSilver(
         rightId: right.id,
         leftName: left.name,
         rightName: right.name,
-        confidence: Math.min(99, similarity + (sameDob ? 10 : 0)),
+        confidence: model.score,
+        model,
         decision: null,
-        reason: sharedId
-          ? "Shared patient ID has conflicting or ambiguous DOB evidence; automatic linking withheld."
-          : "Different patient IDs with similar names; manual identity verification required.",
+        reason: sharedEnterprise
+          ? "Verified enterprise identity has conflicting or ambiguous DOB evidence; automatic linking withheld."
+          : "ID-002 · Simulated model recommendation; different source identities require manual verification.",
         evidence: [
           {
             field: "Patient ID",
@@ -1282,7 +1334,7 @@ export async function processSilver(
             left: left.dob || "Missing",
             right: right.dob || "Missing",
             result: sameDob
-              ? "Exact agreement (+10 demo score)"
+              ? "Exact agreement (+40 simulated contribution)"
               : left.dob && right.dob
                 ? "Conflict; verify before approval"
                 : "Insufficient DOB evidence",
@@ -1295,7 +1347,7 @@ export async function processSilver(
     rowIds: record.canonicalRowIds,
     rule:
       record.canonicalRowIds.length > 1
-        ? `Exact patient ID ${record.patientId}; supplied DOBs do not conflict.`
+        ? `ID-001 · Verified enterprise crosswalk; source-scoped IDs retained and supplied DOBs do not conflict.`
         : "Single source row; no automatic identity merge.",
   }));
   const counts: [number, number, string, string, string][] = [

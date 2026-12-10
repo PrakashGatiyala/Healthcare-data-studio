@@ -1,4 +1,82 @@
 [
-  {"patient_id":"JSON-001","patient_name":"Avery Sample","dob":"1985-03-12","diagnosis":"E11.9","practice":"Demo Practice"},
-  {"patient_id":"JSON-002","patient_name":"Riley Example","dob":"1978-10-04","diagnosis":"I10","practice":"Demo Practice"}
+  {
+    "patient_id": "PAT-1001",
+    "Full_Name__c": "  Sarah   Johnson  ",
+    "Birth_Date__c": "1974/05/12",
+    "phone": "(202) 555-0101",
+    "Email__c": " SARAH@EXAMPLE.INVALID ",
+    "diagnosis": " e11.9 ",
+    "practice": " Northside   Practice ",
+    "enterprise_person_key": "ENT-1001"
+  },
+  {
+    "patient_id": "PAT-1002",
+    "Full_Name__c": "Marcus Chen",
+    "Birth_Date__c": "1988-09-03",
+    "phone": "+12025550102",
+    "Email__c": "marcus@example.invalid",
+    "diagnosis": "I10",
+    "practice": "Central Medical",
+    "enterprise_person_key": "ENT-1002"
+  },
+  {
+    "patient_id": "PAT-1003",
+    "Full_Name__c": "Amara Patel",
+    "Birth_Date__c": "1960-02-24",
+    "phone": "+12025550103",
+    "Email__c": "amara@example.invalid",
+    "diagnosis": "E11.9",
+    "practice": "Northside Practice",
+    "enterprise_person_key": "ENT-1003"
+  },
+  {
+    "patient_id": "PAT-1004",
+    "Full_Name__c": "Lucas Rivera",
+    "Birth_Date__c": "1995-11-17",
+    "phone": "+12025550104",
+    "Email__c": "lucas@example.invalid",
+    "diagnosis": "J45.909",
+    "practice": "Westside Care",
+    "enterprise_person_key": "ENT-1004"
+  },
+  {
+    "patient_id": "PAT-1005",
+    "Full_Name__c": "Olivia Reed",
+    "Birth_Date__c": "1981-07-08",
+    "phone": "+12025550105",
+    "Email__c": "olivia@example.invalid",
+    "diagnosis": "E10.9",
+    "practice": "Central Medical",
+    "enterprise_person_key": "ENT-1005"
+  },
+  {
+    "patient_id": "PAT-1006",
+    "Full_Name__c": "Noah Brooks",
+    "Birth_Date__c": "1952-12-01",
+    "phone": "+12025550106",
+    "Email__c": "noah@example.invalid",
+    "diagnosis": "I10",
+    "practice": "Westside Care",
+    "enterprise_person_key": "ENT-1006"
+  },
+  {
+    "patient_id": "PAT-1007",
+    "Full_Name__c": "Isla Morgan",
+    "Birth_Date__c": "1970-04-15",
+    "phone": "+12025550107",
+    "Email__c": "isla@example.invalid",
+    "diagnosis": "E11.9",
+    "practice": "Northside Practice",
+    "enterprise_person_key": "ENT-1007"
+  },
+  {
+    "patient_id": "PAT-1008",
+    "Full_Name__c": "Ethan Davis",
+    "Birth_Date__c": "1990-01-20",
+    "phone": "+12025550108",
+    "Email__c": "ethan@example.invalid",
+    "diagnosis": "E78.5",
+    "practice": "Central Medical",
+    "enterprise_person_key": "ENT-1008"
+  }
 ]

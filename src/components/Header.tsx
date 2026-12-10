@@ -1,4 +1,4 @@
-import { RotateCcw } from "lucide-react";
+import { RotateCcw, Compass, Workflow } from "lucide-react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useApp } from "../context/AppContext";
 import { navigation } from "./Sidebar";
@@ -6,7 +6,7 @@ import { navigation } from "./Sidebar";
 export default function Header() {
   const { pathname } = useLocation();
   const navigate = useNavigate();
-  const { reset } = useApp();
+  const { reset, state, setGuided, openInspector } = useApp();
   return (
     <header>
       <div className="breadcrumb">
@@ -17,7 +17,22 @@ export default function Header() {
         </strong>
       </div>
       <div className="headeractions">
-        <span className="pill">Interactive prototype</span>
+        <button
+          className="textbtn header-design"
+          onClick={() => openInspector("architecture", "production")}
+        >
+          <Workflow size={15} /> Architecture
+        </button>
+        <button
+          className="btn secondary small"
+          onClick={() => {
+            setGuided(!state.guided);
+            if (!state.guided) navigate("/");
+          }}
+        >
+          <Compass size={14} />
+          {state.guided ? "End walkthrough" : "Guided walkthrough"}
+        </button>
         <button
           className="btn secondary"
           onClick={() => {

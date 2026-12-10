@@ -1,9 +1,9 @@
-rx_id,patient_id,patient_name,medication,dispense_date,dob,phone,email
-RX-001,PAT-1001,Sarah Johnson, metFORMIN ,2026/06/10,1974-05-12,+12025550188,sarah.pharmacy@example.invalid
-RX-002,PAT-1001,Sarah Johnson,Semaglutide,2026-09-10,1974-05-12,+12025550188,sarah.pharmacy@example.invalid
-RX-003,PAT-1002,Marcus Chen,Lisinopril,2026-08-14,,,
-RX-004,PAT-1003,Amara Patel,Metformin,2026-07-12,,,
-RX-005,PAT-1003,Amara Patel,Empagliflozin,2026-10-12,,,
-RX-006,PAT-1005,Olivia Reed,Insulin,2026-09-05,,,
-RX-007,PAT-1006,Noah Brooks,Amlodipine,2026-11-01,,,
-RX-008,PAT-1099,Sara Jonson,Metformin,2026-11-20,1974/05/12,,sara-at-example.invalid
+rx_id,patient_id,patient_name,medication,dispense_date,dob,phone,email,enterprise_person_key
+RX-001,PAT-1001,Sarah Johnson, metFORMIN ,2026/06/10,1974-05-12,+12025550188,sarah.pharmacy@example.invalid,ENT-1001
+RX-002,PAT-1001,Sarah Johnson,Semaglutide,2026-09-10,1974-05-12,+12025550188,sarah.pharmacy@example.invalid,ENT-1001
+RX-003,PAT-1002,Marcus Chen,Lisinopril,2026-08-14,,,,ENT-1002
+RX-004,PAT-1003,Amara Patel,Metformin,2026-07-12,,,,ENT-1003
+RX-005,PAT-1003,Amara Patel,Empagliflozin,2026-10-12,,,,ENT-1003
+RX-006,PAT-1005,Olivia Reed,Insulin,2026-09-05,,,,ENT-1005
+RX-007,PAT-1006,Noah Brooks,Amlodipine,2026-11-01,,,,ENT-1006
+RX-008,PAT-1099,Sara Jonson,Metformin,2026-11-20,1974/05/12,,sara-at-example.invalid,

@@ -1,38 +1,25 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
-import ts from "typescript";
-const { outputText } = ts.transpileModule(
-  await readFile(
-    new URL("../src/services/mockService.ts", import.meta.url),
-    "utf8",
-  ),
-  {
-    compilerOptions: {
-      module: ts.ModuleKind.ESNext,
-      target: ts.ScriptTarget.ES2022,
-    },
-  },
-);
-const service = await import(
-  `data:text/javascript;base64,${Buffer.from(outputText).toString("base64")}`
-);
+import { service } from "./helpers/service.mjs";
 const files = await Promise.all(
-  service.CONNECTORS.map(async ({ id, source, extracts }) => {
-    const name = extracts[0];
-    const text = await readFile(
-      new URL(`../public/sample-data/${name}`, import.meta.url),
-      "utf8",
-    );
-    return {
-      id,
-      connectorId: id,
-      source,
-      name,
-      size: text.length,
-      rows: service.parseDataset(text, name),
-    };
-  }),
+  service.CONNECTORS.filter((row) => row.id !== "membership").map(
+    async ({ id, source, extracts }) => {
+      const name = extracts[0];
+      const text = await readFile(
+        new URL(`../public/sample-data/${name}`, import.meta.url),
+        "utf8",
+      );
+      return {
+        id,
+        connectorId: id,
+        source,
+        name,
+        size: text.length,
+        rows: service.parseDataset(text, name),
+      };
+    },
+  ),
 );
 const options = { identify: true, deidentify: true, tokenize: true };
 const asOf = new Date("2026-12-08T10:00:00Z");
@@ -186,6 +173,7 @@ test("new identity reviews after a source change block projected Gold", async ()
       dispense_date: "2026-01-01",
       dob: "1988-09-03",
     });
+  changed.find((file) => file.source === "Claims").rows[1].dob = "1988-09-03";
   const base = decide(await service.processSilver(changed), "approved");
   const privacy = await service.processPrivacy(base.records, options, asOf);
   const impact = await service.previewImpact(changed, base, privacy, {
