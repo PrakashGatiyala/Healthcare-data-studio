@@ -1,20 +1,8 @@
 import { useEffect, useRef } from "react";
-import {
-  X,
-  Layers,
-  Network,
-  BookOpen,
-  FileSearch,
-  Workflow,
-} from "lucide-react";
+import { X, Layers, Network, BookOpen, FileSearch } from "lucide-react";
 import { useApp } from "../context/AppContext";
-import {
-  RULES,
-  PRODUCTION,
-  VERSIONS,
-  CONTRACTS,
-  DATASETS,
-} from "../model/registry";
+import { CONTRACTS, DATASETS } from "../model/registry";
+import BusinessRules from "./BusinessRules";
 import ModelExplorer from "./ModelExplorer";
 import ProcessingEvidence from "./ProcessingEvidence";
 import PrivacyEvidence from "./PrivacyEvidence";
@@ -67,10 +55,9 @@ export default function DesignInspector() {
   if (!state.inspector) return null;
   const { layer, tab, focus } = state.inspector;
   const tabs = [
-    ["model", "Model & ontology", Network],
     ["rules", "Business rules", BookOpen],
+    ["model", "Model & ontology", Network],
     ["evidence", "Execution evidence", FileSearch],
-    ["production", "Production design", Workflow],
   ] as const;
   return (
     <div className="inspector-overlay">
@@ -121,8 +108,8 @@ export default function DesignInspector() {
                   const next =
                     tabs[
                       (tabs.findIndex((t) => t[0] === id) +
-                        (event.key === "ArrowRight" ? 1 : 3)) %
-                        4
+                        (event.key === "ArrowRight" ? 1 : tabs.length - 1)) %
+                        tabs.length
                     ][0];
                   openInspector(layer, next, focus);
                   requestAnimationFrame(() =>
@@ -144,61 +131,7 @@ export default function DesignInspector() {
           tabIndex={0}
         >
           {tab === "model" && <ModelExplorer layer={layer} />}
-          {tab === "rules" && (
-            <>
-              <h2>Rules are executable contracts</h2>
-              <p>
-                Stable definitions are linked to measured populations and actual
-                handlers. The catalog is read-only; curated lineage scenarios
-                demonstrate policy changes.
-              </p>
-              <DataTable
-                rows={RULES.filter(
-                  (r) =>
-                    layer === "architecture" ||
-                    r.layer === layer ||
-                    (layer === "gold" && r.id === "REF-001"),
-                ).map((r) => {
-                  const execution = state.domain?.ruleExecutions.find(
-                    (e) => e.ruleId === r.id,
-                  );
-                  const productChecks = state.products
-                    ? [
-                        ...state.products.member360.checks,
-                        ...state.products.claims360.checks,
-                      ].filter((c) => c.id === r.id)
-                    : [];
-                  return {
-                    ID: r.id,
-                    Version: r.version,
-                    Rule: r.label,
-                    Inputs: r.inputs,
-                    Condition: r.description,
-                    Outcome: r.action,
-                    Severity: r.severity,
-                    Handler: r.handler,
-                    Checked:
-                      execution?.checked ??
-                      (productChecks.length
-                        ? productChecks.reduce((sum, c) => sum + c.checked, 0)
-                        : "Not run"),
-                    Issues:
-                      execution?.issues ??
-                      (productChecks.length
-                        ? productChecks.reduce((sum, c) => sum + c.issues, 0)
-                        : "—"),
-                  };
-                })}
-                pageSize={8}
-              />
-              <div className="run-banner">
-                <b>{VERSIONS.rules}</b>
-                <span>
-                  Rules, diagrams and knowledge entries share this registry.
-                </span>
-              </div>
-            </>
-          )}
+          {tab === "rules" && <BusinessRules layer={layer} />}
           {tab === "evidence" &&
             (layer === "bronze" ? (
               <>
@@ -270,116 +203,6 @@ export default function DesignInspector() {
             ) : (
               <ProcessingEvidence focus={focus} />
             ))}
-          {tab === "production" && (
-            <>
-              <div className="production-notice">
-                <b>Production reference only</b>
-                <p>
-                  The React application executes local synthetic-data
-                  demonstrations. The services below are an architecture
-                  explanation, not live connections or a production deployment.
-                </p>
-              </div>
-              <div className="production-pipeline">
-                {[
-                  "Sources",
-                  "Immutable raw",
-                  "Canonical + MDM",
-                  "Domain products",
-                  "Retrieval + tools",
-                  "Model gateway",
-                ].map((label, i) => (
-                  <div key={label}>
-                    <span>{i + 1}</span>
-                    <b>{label}</b>
-                  </div>
-                ))}
-              </div>
-              {PRODUCTION.map((p) => (
-                <section
-                  className={`production-card ${layer === p.stage.toLowerCase() ? "highlighted" : ""}`}
-                  key={p.stage}
-                >
-                  <h2>{p.stage}</h2>
-                  <div className="grid g2">
-                    <div>
-                      <span className="pill ok">Runs in this browser</span>
-                      <p>{p.demo}</p>
-                    </div>
-                    <div>
-                      <span className="pill">Production counterpart</span>
-                      <p>{p.production}</p>
-                    </div>
-                  </div>
-                  <small>Inspect here: {p.evidence}</small>
-                </section>
-              ))}
-              <h3>Operational responsibilities</h3>
-              <DataTable
-                rows={[
-                  {
-                    Concern: "Change capture & replay",
-                    Production:
-                      "Persistent checkpoints, immutable source versions and idempotent business keys",
-                    Demo: "Source recheck replaces data; no durable CDC is claimed",
-                  },
-                  {
-                    Concern: "Matching quality",
-                    Production:
-                      "Candidate blocking, labeled evaluation, calibration, false-merge monitoring and steward audit",
-                    Demo: "Reproducible weighted simulation; no trained model",
-                  },
-                  {
-                    Concern: "Publication",
-                    Production:
-                      "Transactional snapshots, contracts, freshness SLOs and rollback",
-                    Demo: "Versioned in-memory candidates; independent product gates",
-                  },
-                  {
-                    Concern: "Security",
-                    Production:
-                      "Authentication, least privilege, row/column policies, consent controls, encryption and audit",
-                    Demo: "Synthetic records only; no production authorization or privacy certification",
-                  },
-                  {
-                    Concern: "RAG and agents",
-                    Production:
-                      "Permission-filtered retrieval, model gateway, tool authorization, grounding evaluation and observability",
-                    Demo: "Actual local retrieval and typed aggregate tools; simulated answer generation",
-                  },
-                ]}
-              />
-              <p className="muted">
-                The model is inspired by healthcare concepts; this is not a FHIR
-                server, an adjudication system or a terminology service.
-              </p>
-              <p>
-                <a
-                  href="https://www.databricks.com/blog/what-is-medallion-architecture"
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  Medallion architecture
-                </a>{" "}
-                ·{" "}
-                <a
-                  href="https://hl7.org/fhir/R4/coverage.html"
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  HL7 Coverage concepts
-                </a>{" "}
-                ·{" "}
-                <a
-                  href="https://hl7.org/fhir/R4/explanationofbenefit.html"
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  Claim outcomes
-                </a>
-              </p>
-            </>
-          )}
         </div>
       </div>
     </div>

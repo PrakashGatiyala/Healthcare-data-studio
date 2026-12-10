@@ -40,6 +40,9 @@ export interface RuleDefinition {
   action: string;
   severity: "blocking" | "warning";
   handler: string;
+  businessQuestion: string;
+  businessOutcome: string;
+  businessRule: string;
 }
 export interface Check {
   id: string;
@@ -248,6 +251,9 @@ export interface MatchingFeature {
   field: string;
   left: string;
   right: string;
+  leftOrigin?: import("./types").AttributeOrigin;
+  rightOrigin?: import("./types").AttributeOrigin;
+  available: boolean;
   weight: number;
   contribution: number;
   result: string;

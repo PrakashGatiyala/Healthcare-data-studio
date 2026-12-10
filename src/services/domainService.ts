@@ -1,3 +1,4 @@
+import { inspectReferences } from "./referenceService";
 import type {
   CanonicalRow,
   DataRow,
@@ -16,11 +17,9 @@ import type {
   ProductCandidate,
   ProductId,
   ProductPrivacyFinding,
-  ReferenceRow,
 } from "../domain";
 import {
   CONTRACTS,
-  ENTITIES,
   datasetKind,
   isClinicalDataset,
   SNAPSHOT_DATE,
@@ -78,116 +77,8 @@ export function buildDomainSilver(
   processing: ProcessingResult,
   previous?: DomainSilver | null,
 ): DomainSilver {
-  const issues: DomainSilver["issues"] = [];
-  const references: DomainSilver["references"] = {};
+  const { references, issues } = inspectReferences(files);
   const inputRows = files.reduce((sum, f) => sum + f.rows.length, 0);
-  for (const file of [...files].sort((a, b) => a.id.localeCompare(b.id))) {
-    if (isClinicalDataset(file)) continue;
-    const kind = datasetKind(file);
-    const referenceModels = {
-      members: "Member",
-      coverage: "Coverage",
-      providers: "Provider",
-      claimLines: "ClaimLine",
-    };
-    const required: Record<string, string[]> = Object.fromEntries(
-      Object.entries(referenceModels).map(([kind, entity]) => [
-        kind,
-        ENTITIES.find((model) => model.id === entity)!
-          .fields.filter((field) => field.required)
-          .map((field) => field.name),
-      ]),
-    );
-    const grouped = new Map<string, ReferenceRow[]>();
-    file.rows.forEach((raw, index) => {
-      const id = `${file.connectorId}:${file.name}:${index + 1}`;
-      const data = Object.fromEntries(
-        Object.entries(raw).map(([k, v]) => [k, text(v)]),
-      );
-      const key =
-        kind === "members"
-          ? memberKey(data)
-          : kind === "coverage"
-            ? text(data.coverage_id)
-            : kind === "providers"
-              ? text(data.provider_id)
-              : `${data.claim_id}:${data.line_number}`;
-      const invalid =
-        required[kind]?.some((k) => !data[k]) ||
-        (kind === "coverage" &&
-          (!date(data.start_date) ||
-            !date(data.end_date) ||
-            String(data.start_date) > String(data.end_date))) ||
-        (kind === "claimLines" &&
-          (money(data.submitted_amount) === null ||
-            !/^\d+$/.test(String(data.line_number)) ||
-            Number(data.line_number) < 1));
-      if (invalid) {
-        issues.push({
-          row: id,
-          ruleId: "REF-001",
-          reason:
-            "Required reference key/type, date period or amount is invalid.",
-          disposition: "quarantined",
-        });
-        return;
-      }
-      grouped.set(key, [
-        ...(grouped.get(key) || []),
-        { id, data, provenance: [id] },
-      ]);
-    });
-    const accepted: ReferenceRow[] = [];
-    for (const [key, rows] of grouped) {
-      if (new Set(rows.map((r) => JSON.stringify(r.data))).size > 1) {
-        for (const row of rows)
-          issues.push({
-            row: row.id,
-            ruleId: "REF-001",
-            reason: `Conflicting payloads under reference key ${key}.`,
-            disposition: "quarantined",
-          });
-      } else {
-        accepted.push({
-          ...rows[0],
-          provenance: rows.flatMap((r) => r.provenance),
-        });
-      }
-    }
-    references[kind] = [...(references[kind] || []), ...accepted];
-  }
-  // Cross-extract keys must also be unique; reference data is never joined by display name.
-  for (const kind of [
-    "members",
-    "coverage",
-    "providers",
-    "claimLines",
-  ] as const) {
-    const rows = references[kind] || [];
-    const keys = rows.map((row) =>
-      kind === "members"
-        ? memberKey(row.data)
-        : kind === "coverage"
-          ? String(row.data.coverage_id)
-          : kind === "providers"
-            ? String(row.data.provider_id)
-            : `${row.data.claim_id}:${row.data.line_number}`,
-    );
-    const duplicates = new Set(
-      keys.filter((key, i) => keys.indexOf(key) !== i),
-    );
-    references[kind] = rows.filter((row, i) => {
-      if (!duplicates.has(keys[i])) return true;
-      issues.push({
-        row: row.id,
-        ruleId: "REF-001",
-        reason:
-          "Duplicate key across reference extracts; all versions excluded.",
-        disposition: "quarantined",
-      });
-      return false;
-    });
-  }
   const byRow = new Map(processing.retainedRows.map((row) => [row.id, row]));
   const personKeys = new Map<string, string[]>();
   for (const record of processing.records) {
@@ -201,9 +92,17 @@ export function buildDomainSilver(
   }
   const memberRows: DataRow[] = (references.members || []).map((row) => {
     const ids = personKeys.get(String(row.data.enterprise_person_key)) || [];
+    const person =
+      ids.length === 1
+        ? processing.records.find((p) => p.id === ids[0])
+        : undefined;
+    const dobConflict =
+      !!person?.dob &&
+      !!row.data.dob &&
+      person.dob !== String(row.data.dob).replaceAll("/", "-");
     return {
       ...row.data,
-      person_id: ids.length === 1 ? ids[0] : null,
+      person_id: ids.length === 1 && !dobConflict ? ids[0] : null,
       provenance: row.provenance,
     };
   });
@@ -239,7 +138,7 @@ export function buildDomainSilver(
         row: String(member.member_id),
         ruleId: "REF-001",
         reason:
-          "No unique person is established by the supplied enterprise crosswalk.",
+          "No unique verified patient association is established, or the supplied date of birth conflicts with that patient.",
         disposition: "warning",
       });
   const claims = processing.records.flatMap((person) =>
@@ -305,6 +204,12 @@ export function buildDomainSilver(
       person_id: record.id,
       name: record.name,
       dob: record.dob,
+      first_name: record.attributes?.first_name || null,
+      last_name: record.attributes?.last_name || null,
+      address: record.attributes?.address || null,
+      postal_code: record.attributes?.postal_code || null,
+      gender: record.attributes?.gender || null,
+      attribute_origins: structuredClone(record.attributeOrigins),
       email: record.email,
       phone: record.phone,
       source_identities: identityRows

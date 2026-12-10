@@ -47,7 +47,7 @@ Production adapters would map FHIR, HL7, claims exchanges or proprietary schemas
 
 Use persistent opaque identity keys and source crosswalks in a production MDM service. Matching usually includes candidate blocking, identifier normalization, multiple evidence features and a calibrated/evaluated model. Set auto-link/review/separate thresholds using labeled evaluation and the cost of false merges, not demonstration scores. Conflicting demographics require explicit handling. Manual decisions require actor, reason, timestamps, history and reversible merge/unmerge semantics.
 
-Survivorship is attribute-specific and considers source trust, validity and, only when available, meaningful effective timestamps. It does not discard distinct claims or dispense events. Production needs temporal history, changing source authority and reproducible rebuilds. The demo exposes current decisions and before/after evidence in memory; it has no persistent stewardship audit.
+Survivorship is attribute-specific and considers source trust, validity and, only when available, meaningful effective timestamps. It does not discard distinct claims or dispense events. Production needs temporal history, changing source authority and reproducible rebuilds. The demo executes a conservative field-update policy: compare reliable attribute times only when every competing valid candidate has one; otherwise, or on ties, prefer EHR → Claims → Member → Pharmacy. It never substitutes ingestion or event dates. It exposes current decisions and before/after evidence in memory; it has no persistent stewardship audit.
 
 ## Ingestion, transformation and publication
 

@@ -105,8 +105,8 @@ test("full-master classification includes aliases, nested IDs, dates and provena
   );
   assert.equal(
     findings.filter((row) => row.value === "PAT-1001").length,
-    2,
-    "repeat values are counted at both paths",
+    JSON.stringify(sarah).split('"PAT-1001"').length - 1,
+    "repeat values are counted at each identity and source-provenance path",
   );
   assert.ok(
     findings.some(

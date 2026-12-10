@@ -14,7 +14,12 @@ import {
 import { Link } from "react-router-dom";
 import { useApp } from "../context/AppContext";
 import { CONNECTORS, summarizeInspections } from "../services/mockService";
-import { DATASETS, datasetKind, isClinicalDataset } from "../model/registry";
+import {
+  DATASETS,
+  datasetKind,
+  isClinicalDataset,
+  SOURCE_BUSINESS_NAMES,
+} from "../model/registry";
 import DataTable from "../components/DataTable";
 import StageIntro from "../components/StageIntro";
 const icons = {
@@ -42,8 +47,8 @@ export default function Dashboard() {
     <>
       <StageIntro
         layer="bronze"
-        title="Start with the source truth"
-        description="Inspect raw clinical and payer tables before they become a shared, modeled foundation. Four simulated connectors; no credentials or external data."
+        title="Bring the patient’s healthcare history together"
+        description="Receive patient care records, medical claims, medication dispensing and member coverage from four demonstration sources. Check received files before using their records."
       />
       <div className="page-tabs" role="tablist" aria-label="Bronze views">
         <button
@@ -63,7 +68,7 @@ export default function Dashboard() {
           aria-controls="bronze-content"
           onClick={() => setTab("ingestion")}
         >
-          Data ingestion
+          Receive healthcare records
         </button>
         <button
           role="tab"
@@ -82,7 +87,7 @@ export default function Dashboard() {
           aria-controls="bronze-content"
           onClick={() => setTab("tables")}
         >
-          Tables extracted <span>{state.files.length}</span>
+          Records received <span>{state.files.length}</span>
         </button>
       </div>
       <div
@@ -114,7 +119,12 @@ export default function Dashboard() {
                       </div>
                       <span className="pill">{def.source}</span>
                     </div>
-                    <h2>{def.name}</h2>
+                    <h2>{SOURCE_BUSINESS_NAMES[def.source]}</h2>
+                    <small className="muted">
+                      {def.source === "Membership"
+                        ? "Membership system"
+                        : `${def.source} · ${def.name}`}
+                    </small>
                     <p>{def.description}</p>
                     <span
                       className={`pill ${connector.status === "ready" ? (counts.corrupted + counts.unsupported ? "warn" : "ok") : ""}`}
@@ -135,10 +145,10 @@ export default function Dashboard() {
                     </span>
                     <p className="muted">
                       {connector.status === "ready"
-                        ? `${counts.valid} valid extracts · ${counts.records} raw rows`
+                        ? `${counts.valid} usable files · ${counts.records} healthcare records`
                         : pending
-                          ? "Automatic extract checks are running."
-                          : "Bundled synthetic extracts only."}
+                          ? "Checking received healthcare files."
+                          : "Synthetic healthcare records for demonstration."}
                     </p>
                     {connector.error && (
                       <p className="error">{connector.error}</p>
@@ -183,8 +193,8 @@ export default function Dashboard() {
                 <div>
                   <h2>Pre-ingestion checks</h2>
                   <p>
-                    Parse supported extracts; preserve raw values. These are
-                    file checks, not clinical validation.
+                    Check that received files can be read and account for their
+                    records. Clinical and business checks follow in Silver.
                   </p>
                 </div>
                 <button
@@ -203,13 +213,13 @@ export default function Dashboard() {
                 <table>
                   <thead>
                     <tr>
-                      <th>Connector</th>
+                      <th>Healthcare source</th>
                       <th>Files discovered</th>
                       <th>Files checked</th>
                       <th>Valid</th>
                       <th>Corrupted</th>
                       <th>Unsupported</th>
-                      <th>Raw rows ready</th>
+                      <th>Records ready</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -218,7 +228,9 @@ export default function Dashboard() {
                       const t = summarizeInspections(c.inspections);
                       return (
                         <tr key={def.id}>
-                          <th scope="row">{def.name}</th>
+                          <th scope="row">
+                            {SOURCE_BUSINESS_NAMES[def.source]}
+                          </th>
                           <td>
                             {c.status === "disconnected"
                               ? 0
@@ -272,23 +284,23 @@ export default function Dashboard() {
           <section className="card table-browser">
             <div className="row">
               <div>
-                <h2>Tables extracted</h2>
+                <h2>Records received</h2>
                 <p>
-                  Representative raw rows at the source grain. Whitespace and
-                  duplicates are preserved.
+                  Original records as supplied by each healthcare source.
+                  Formatting and repeated submissions remain visible.
                 </p>
               </div>
               <button
                 className="textbtn"
                 onClick={() => openInspector("bronze", "model")}
               >
-                Inspect source contracts →
+                Inspect source definitions →
               </button>
             </div>
             {state.files.length ? (
               <>
                 <label className="field-label" htmlFor="source-table">
-                  Source table
+                  Healthcare file
                 </label>
                 <select
                   id="source-table"
@@ -315,8 +327,8 @@ export default function Dashboard() {
               </>
             ) : (
               <p className="empty">
-                Connect a source to inspect its extracted tables. Failed
-                extracts have diagnostics but no table preview.
+                Connect a healthcare source to inspect received records. Failed
+                files show their investigation reason.
               </p>
             )}
           </section>
@@ -324,17 +336,21 @@ export default function Dashboard() {
       </div>
       <section className="card ingestion-action">
         <div>
-          <div className="eyebrow">Raw tables → Bronze</div>
+          <div className="eyebrow">Received healthcare records → Bronze</div>
           <h2>
-            {state.bronze ? "Bronze is ready" : "Publish the valid raw input"}
+            {state.bronze
+              ? "Bronze is ready"
+              : "Accept the usable healthcare records"}
           </h2>
           <p>
-            {totals.records} rows across {totals.valid} valid extracts.{" "}
-            {totals.corrupted + totals.unsupported} failed extracts excluded.
+            {totals.records} healthcare records across {totals.valid} usable
+            files. {totals.corrupted + totals.unsupported} failed files
+            excluded.
           </p>
           <small>
-            Clinical and reference tables have separate grains. Source changes
-            invalidate all downstream results.
+            Patient care, claims, medication and enrollment records describe
+            different business activities. Changing a source requires later
+            results to be rebuilt.
           </small>
         </div>
         <div className="actions">

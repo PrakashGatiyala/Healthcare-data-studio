@@ -1,4 +1,7 @@
 import { useApp } from "../context/AppContext";
+import MatchingEvidence from "./MatchingEvidence";
+import SurvivorshipRules from "./SurvivorshipRules";
+import SurvivorshipEvidence from "./SurvivorshipEvidence";
 import { DATASETS } from "../model/registry";
 import DataTable from "./DataTable";
 export default function ProcessingEvidence({ focus }: { focus?: string }) {
@@ -113,14 +116,43 @@ export default function ProcessingEvidence({ focus }: { focus?: string }) {
             )}
             {stage.id === "matching" && (
               <>
-                <h3>Exact links from verified crosswalks</h3>
+                <h3>Sarah’s verified associations across healthcare sources</h3>
+                <p>
+                  Each accepted care record, claim and dispensing event below
+                  belongs to the verified ENT-1001 association. Pharmacy
+                  identity PAT-1099 joins only after approval; rejection keeps
+                  it separate.
+                </p>
                 <DataTable
-                  rows={r.matches.map((m) => ({
-                    Person: m.masterId,
-                    Rule: m.rule,
-                    Contributions: m.rowIds,
-                  }))}
+                  rows={r.retainedRows
+                    .filter(
+                      (row) => row.fields.enterprise_person_key === "ENT-1001",
+                    )
+                    .map((row) => ({
+                      "Healthcare source": row.source,
+                      File: row.extract,
+                      "Source patient ID": row.fields.patient_id,
+                      "Source record": row.sourceRecordId,
+                      "Verified association": row.fields.enterprise_person_key,
+                      Decision:
+                        "Linked; supplied dates of birth do not conflict",
+                    }))}
                 />
+                <details className="compact-details">
+                  <summary>All verified patient associations</summary>
+                  <DataTable
+                    rows={r.matches.map((m) => ({
+                      Patient: m.masterId,
+                      Rule: m.rule,
+                      "Contributing sources": m.rowIds.map((id) => {
+                        const row = r.retainedRows.find(
+                          (row) => row.id === id,
+                        )!;
+                        return `${row.source} · ${row.extract} · ${row.sourceRecordId}`;
+                      }),
+                    }))}
+                  />
+                </details>
                 {r.reviews.map((review) => (
                   <div className="inspector-section" key={review.id}>
                     <h3>
@@ -134,31 +166,34 @@ export default function ProcessingEvidence({ focus }: { focus?: string }) {
                       Simulated feature-weighted scoring; no model was trained
                       and this score is not a match probability.
                     </p>
-                    <DataTable
-                      rows={(review.model?.features || []).map((f) => ({
-                        Feature: f.field,
-                        Left: f.left,
-                        Right: f.right,
-                        Weight: f.weight,
-                        Contribution: f.contribution,
-                        Evidence: f.result,
-                      }))}
-                    />
-                    <DataTable rows={review.evidence.map((e) => ({ ...e }))} />
+                    <MatchingEvidence review={review} result={r} />
                   </div>
                 ))}
               </>
             )}
             {stage.id === "survivorship" && (
               <>
-                <h3>Competing values and selected source</h3>
+                <SurvivorshipRules />
+                {r.records.find((p) => p.patientIds.includes("PAT-1001")) && (
+                  <SurvivorshipEvidence
+                    result={r}
+                    patient={r.records.find((p) =>
+                      p.patientIds.includes("PAT-1001"),
+                    )!}
+                  />
+                )}
+                <h3>Batch: selected values and supporting evidence</h3>
                 <DataTable
                   rows={r.survivorship.map((s) => ({
                     Patient: s.patientId,
                     Field: s.field,
                     Selected: s.value,
                     Winner: s.winnerRowId,
-                    Candidates: s.candidates,
+                    Method: s.method,
+                    Source: s.candidates.find((c) => c.selected)?.source,
+                    "Update times comparable": s.timestampsComparable
+                      ? "Yes"
+                      : "No",
                     Rule: s.reason,
                   }))}
                 />

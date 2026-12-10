@@ -1,9 +1,9 @@
-patient_id,Full_Name__c,Birth_Date__c,phone,Email__c,diagnosis,practice,enterprise_person_key
-PAT-1001,  Sarah   Johnson  ,1974/05/12,(202) 555-0101, SARAH@EXAMPLE.INVALID , e11.9 , Northside   Practice ,ENT-1001
-PAT-1002,Marcus Chen,1988-09-03,+12025550102,marcus@example.invalid,I10,Central Medical,ENT-1002
-PAT-1003,Amara Patel,1960-02-24,+12025550103,amara@example.invalid,E11.9,Northside Practice,ENT-1003
-PAT-1004,Lucas Rivera,1995-11-17,+12025550104,lucas@example.invalid,J45.909,Westside Care,ENT-1004
-PAT-1005,Olivia Reed,1981-07-08,+12025550105,olivia@example.invalid,E10.9,Central Medical,ENT-1005
-PAT-1006,Noah Brooks,1952-12-01,+12025550106,noah@example.invalid,I10,Westside Care,ENT-1006
-PAT-1007,Isla Morgan,1970-04-15,+12025550107,isla@example.invalid,E11.9,Northside Practice,ENT-1007
-PAT-1008,Ethan Davis,1990-01-20,+12025550108,ethan@example.invalid,E78.5,Central Medical,ENT-1008
+patient_id,Full_Name__c,Birth_Date__c,phone,Email__c,diagnosis,practice,enterprise_person_key,first_name,last_name,address,postal_code,gender,phone_updated_at,email_updated_at,name_updated_at
+PAT-1001,  Sarah   Johnson  ,1974/05/12,(202) 555-0101, SARAH@EXAMPLE.INVALID , e11.9 , Northside   Practice ,ENT-1001,Sarah,Johnson,  42 Oak   Avenue ,20001, Female ,2026-11-01T09:00:00Z,2026-10-01T09:00:00Z,2026-10-01T09:00:00Z
+PAT-1002,Marcus Chen,1988-09-03,+12025550102,marcus@example.invalid,I10,Central Medical,ENT-1002,Marcus,Chen,,,,,,
+PAT-1003,Amara Patel,1960-02-24,+12025550103,amara@example.invalid,E11.9,Northside Practice,ENT-1003,Amara,Patel,,,,,,
+PAT-1004,Lucas Rivera,1995-11-17,+12025550104,lucas@example.invalid,J45.909,Westside Care,ENT-1004,Lucas,Rivera,,,,,,
+PAT-1005,Olivia Reed,1981-07-08,+12025550105,olivia@example.invalid,E10.9,Central Medical,ENT-1005,Olivia,Reed,,,,,,
+PAT-1006,Noah Brooks,1952-12-01,+12025550106,noah@example.invalid,I10,Westside Care,ENT-1006,Noah,Brooks,,,,,,
+PAT-1007,Isla Morgan,1970-04-15,+12025550107,isla@example.invalid,E11.9,Northside Practice,ENT-1007,Isla,Morgan,,,,,,
+PAT-1008,Ethan Davis,1990-01-20,+12025550108,ethan@example.invalid,E78.5,Central Medical,ENT-1008,Ethan,Davis,,,,,,

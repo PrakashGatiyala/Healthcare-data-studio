@@ -4,7 +4,19 @@
     "payer_id": "PAYER-DEMO",
     "enterprise_person_key": "ENT-1001",
     "plan": "Demo Health PPO",
-    "status": "active"
+    "status": "active",
+    "patient_name": "Sarah Johnson",
+    "first_name": "Sarah",
+    "last_name": "Johnson",
+    "dob": "1974-05-12",
+    "phone": "+12025550177",
+    "email": "sarah.member@example.invalid",
+    "address": "42 Oak Avenue",
+    "postal_code": "20001",
+    "gender": "Female",
+    "phone_updated_at": "2026-11-01T09:00:00Z",
+    "email_updated_at": "2026-11-25T09:00:00Z",
+    "name_updated_at": "2026-10-01T09:00:00Z"
   },
   {
     "member_id": "MEM-002",

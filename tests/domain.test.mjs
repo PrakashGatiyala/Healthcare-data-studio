@@ -86,18 +86,18 @@ test("expanded fixtures preserve clinical reconciliation and normalized entity g
 });
 test("simulated matching exposes measured feature contributions rather than a trained-model probability", () => {
   const candidate = initial.reviews[0];
-  assert.equal(candidate.model.version, "simulated-match/1.0");
-  assert.equal(candidate.confidence, 73.2);
+  assert.equal(candidate.model.version, "simulated-match/2.0");
+  assert.equal(candidate.confidence, 74.9);
   assert.equal(
     candidate.model.features.reduce((n, f) => n + f.contribution, 0),
     candidate.confidence,
   );
   assert.equal(
     candidate.model.features.find((f) => f.field === "DOB").contribution,
-    40,
+    30,
   );
   assert.equal(
-    candidate.model.features.find((f) => f.field === "Email").contribution,
+    candidate.model.features.find((f) => f.field === "Phone").contribution,
     0,
   );
   assert.match(candidate.model.recommendation, /stewardship/);

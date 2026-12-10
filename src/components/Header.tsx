@@ -19,9 +19,9 @@ export default function Header() {
       <div className="headeractions">
         <button
           className="textbtn header-design"
-          onClick={() => openInspector("architecture", "production")}
+          onClick={() => openInspector("architecture", "rules")}
         >
-          <Workflow size={15} /> Architecture
+          <Workflow size={15} /> Business guide
         </button>
         <button
           className="btn secondary small"

@@ -261,7 +261,7 @@ test("connector inspection and downstream workflow", async (suite) => {
       );
       assert.equal(sarah.name, "Sarah Johnson");
       assert.equal(sarah.phone, "+12025550101");
-      assert.equal(sarah.email, "sarah@example.invalid");
+      assert.equal(sarah.email, "sarah.member@example.invalid");
       assert.deepEqual(sarah.patientIds, ["PAT-1001", "PAT-1099"]);
       assert.deepEqual(
         sarah.claims.map((claim) => claim.id),

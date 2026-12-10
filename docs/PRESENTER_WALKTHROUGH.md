@@ -6,17 +6,17 @@ Audience: technical architects. Main path: approximately 10–15 minutes, with o
 
 Say: “The goal is not to move files through colored stages. It is to establish a reusable model, retain the evidence that makes it trustworthy, publish products with precise meanings, and give an agent only the data and knowledge it is allowed to use.”
 
-Start with **Guided walkthrough**. Explain the four stage links and the persistent floating agent. The four inspection actions have the same purpose on every page, so the audience does not need to learn a new interface at each step.
+Start with **Guided walkthrough**. Explain the four stage links and the persistent floating agent. The three inspection actions (Business rules → Model & ontology → Execution evidence) have the same purpose on every page, so the audience does not need to learn a new interface at each step.
 
 ## 1. Bronze: see the original shapes
 
 Connect the four sources. Show that nine extracts are checked, seven parse successfully, one is corrupted and one unsupported. Expand a diagnostic only if asked. These failed extracts do not enter processing.
 
-Switch to **Tables extracted**. Compare claim headers with lines, members with coverage, and raw EHR formatting. The raw source values are preserved; this is not yet the canonical model. There are 56 raw rows, but “rows” are not yet interchangeable business facts.
+Switch to **Records received**. Compare claim headers with lines, members with coverage, and raw EHR formatting. The raw source values are preserved; this is not yet the canonical model. There are 56 raw rows, but “rows” are not yet interchangeable business facts.
 
 Ingest valid input and continue to Silver.
 
-Optional detail: inspect the source contracts, failure reasons and production ingestion mapping. Explain that actual production ingestion would use managed connectors, durable checkpoints and immutable raw storage. The demo fetches bundled same-origin files instead.
+Optional detail: inspect the source definitions and failure reasons; use the separate production reference for ingestion architecture. Explain that actual production ingestion would use managed connectors, durable checkpoints and immutable raw storage. The demo fetches bundled same-origin files instead.
 
 ## 2. Silver: model entities and relationships
 
@@ -28,13 +28,15 @@ Optional detail: select a concept, inspect its fields and relationships, then sw
 
 ## 3. Resolve the reference identity
 
-Return to the Sarah/Sara review. The EHR, Claims and Pharmacy identities with verified enterprise crosswalks link deterministically. The different-ID Sara candidate receives a 73.2 simulated score: name evidence contributes 33.2, matching DOB 40, and missing contacts contribute zero.
+Return to the Sarah/Sara review. The EHR, Claims and Pharmacy identities with verified enterprise crosswalks link deterministically. The different-ID Sara candidate receives a 74.9 simulated score: first name contributes 12, last name 12.9, DOB 30, address 10, postal code 5 and gender 5. Phone is unavailable and contributes zero. Every compared value names its real source and filename.
 
-Say: “We mimic a model execution so you can inspect features and decisions. No model has been trained, and 73.2 is not a probability.”
+Say: “We mimic a model execution so you can inspect features and decisions. No model has been trained, and 74.9 is not a probability.”
 
 Reject first if demonstrating the distinction: nine person masters still represent eight verified payer members. Sara’s event remains unlinked to membership. Undo, then approve for the default client path.
 
 ## 4. Present the golden record
+
+Show the highlighted survivorship sequence: valid values, comparable field update times, then EHR → Claims → Member → Pharmacy preference when times tie or are unavailable. Open Sarah’s email evidence: Member wins because all competing update times are available and its update is newest. Select phone: times tie, so EHR wins. Select name: a source time is missing, so source preference wins. Explain that care dates and arrival times never substitute for field update times.
 
 Show Sarah’s chosen attributes and winning sources. Approval retains both accepted clinical aliases, two distinct claims and three medication events. Selecting one email does not remove a transaction. The source records, conflicting values, duplicate contribution and rule are still inspectable.
 
@@ -72,6 +74,6 @@ If time permits, remove Membership & Eligibility in a preview. Product dependenc
 
 ## Closing and production questions
 
-Open **Architecture** and use only the relevant production component, not every box. Discuss durable source storage, orchestrated transformations, evaluated identity models, stewardship, governed product snapshots, authorized retrieval and the model gateway.
+Use the separate [production reference](PRODUCTION_ARCHITECTURE.md) for implementation discussions. The app’s **Business guide** contains business rules, model & ontology and execution evidence; there is no Production design tab. Discuss durable source storage, orchestrated transformations, evaluated identity models, stewardship, governed product snapshots, authorized retrieval and the model gateway.
 
 State the boundaries: synthetic fixtures, ephemeral browser state, no backend, real authorization, persistent token vault, actual claim adjudication, trained matching model or compliance certification. Use the production reference document for implementation discussions after the demo.

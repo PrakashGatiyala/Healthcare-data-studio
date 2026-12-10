@@ -33,8 +33,8 @@ export default function GoldLayer() {
     <>
       <StageIntro
         layer="gold"
-        title="Turn trusted entities into useful data products"
-        description="Member 360 and Claims 360 share the Silver foundation, but have different grains, contracts and measures. Privacy is a product guardrail—not the purpose of the Gold layer."
+        title="Make trusted healthcare insights available"
+        description="Member 360 brings together member health and coverage; Claims 360 explains billed services and financial outcomes. Each view has its own business rules and release checks."
       />
       {!state.silver && (
         <div className="notice">
@@ -49,8 +49,8 @@ export default function GoldLayer() {
           </h2>
           <p>
             {state.silver
-              ? `${state.processing?.records.length} person masters · ${state.domain?.tables.Member.length || 0} payer members · snapshot ${state.domain?.asOf}`
-              : "Source tables and reviewed identity relationships must be available first."}
+              ? `${state.processing?.records.length} patient golden records · ${state.domain?.tables.Member.length || 0} payer members · snapshot ${state.domain?.asOf}`
+              : "Reviewed patient identities and accepted healthcare records must be available first."}
           </p>
         </div>
         <div className="actions">
@@ -104,7 +104,7 @@ export default function GoldLayer() {
               {
                 [
                   "Identify sensitive fields",
-                  "Apply allowlisted projections",
+                  "Protect identifying details",
                   "Assign demonstration tokens",
                 ][i]
               }
@@ -147,12 +147,12 @@ export default function GoldLayer() {
               </div>
               <p>{c.description}</p>
               <div className="grain">
-                <b>Grain</b> {c.grain}
+                <b>Each record represents</b> {c.grain}
               </div>
               <div className="product-count">
                 <strong>{p?.rows.length ?? "—"}</strong>
                 <span>
-                  {c.id === "member360" ? "member records" : "claim headers"}
+                  {c.id === "member360" ? "member records" : "medical claims"}
                   {p && !p.published ? " · candidate" : ""}
                 </span>
               </div>
@@ -168,15 +168,16 @@ export default function GoldLayer() {
           <div>
             <h2>{contract.name}</h2>
             <p>
-              {contract.grain} · Required tables:{" "}
-              {contract.dependencies.join(", ")}
+              {contract.id === "member360"
+                ? "Member health and coverage with associated claims and medication activity."
+                : "Submitted medical claims, billed services and supplied financial decisions."}
             </p>
           </div>
           <button
             className="textbtn"
             onClick={() => openInspector("gold", "model")}
           >
-            Inspect contract and ontology →
+            Inspect definitions and relationships →
           </button>
         </div>
         {state.products ? (
@@ -195,7 +196,7 @@ export default function GoldLayer() {
                           active: "Active coverage",
                           diabetes: "Diabetes cohort",
                           medicationEvents: "Linked medication events",
-                          claims: "Claim headers",
+                          claims: "Medical claims",
                           submitted: "Submitted amount",
                           paid: "Known paid amount",
                           denialRate: "Denial rate · finalized",
@@ -227,11 +228,12 @@ export default function GoldLayer() {
             {selected === "claims360" && (
               <details className="compact-details">
                 <summary>
-                  Separate claim-line table · {candidate?.lines.length} rows
+                  Billed services · {candidate?.lines.length} service lines
                 </summary>
                 <p>
-                  Sum charges at line grain. Header financial measures never
-                  repeat through this join.
+                  Each billed service is retained. Claim-level amounts are
+                  counted once per claim, without multiplying them by the number
+                  of services.
                 </p>
                 <DataTable
                   rows={(candidate?.lines || []).map((row) => ({ ...row }))}
@@ -242,10 +244,11 @@ export default function GoldLayer() {
         ) : (
           <div className="product-pending">
             <Database size={30} />
-            <h3>Contract defined. No data product has been built.</h3>
+            <h3>Business view defined. No results have been built.</h3>
             <p>
-              Build candidates to execute the joins, privacy projections and
-              validation. Schemas and business rules can be inspected now.
+              Build the business views to associate accepted healthcare records,
+              protect patient identities and check the results. Business rules
+              are available now.
             </p>
             <div className="concept-chips">
               {contract.questions.map((q) => (
@@ -268,7 +271,7 @@ export default function GoldLayer() {
           <p>
             {candidate
               ? `${checks.length} checks · ${blocked.length} blocking failures · ${warnings.length} warnings.`
-              : "Each product validates its own dependencies, relationships, allowlist and measures."}
+              : "Each business view checks its required healthcare sources, patient associations, privacy protections and calculated measures."}
           </p>
           <span
             className={`pill ${candidate && !blocked.length ? "ok" : "warn"}`}
@@ -314,8 +317,8 @@ export default function GoldLayer() {
           <div>
             <h2>Products are ready for governed questions</h2>
             <p>
-              The agent receives published allowlisted products and knowledge
-              entries. Internal patient identities and mappings stay in the
+              The agent answers from approved published business views and
+              supporting definitions. Patient identities remain in the internal
               evidence workspace.
             </p>
           </div>

@@ -1,11 +1,11 @@
-claim_id,patient_id,patient_name,diagnosis,practice,amount,dob,phone,email,enterprise_person_key,member_id,payer_id,provider_id,service_date,allowed_amount,paid_amount,outcome
-CLM-001,PAT-1001,SARAH JOHNSON,E11.9,Northside Practice,150.00,1974-05-12,202.555.0199,sarah.claims@example.invalid,ENT-1001,MEM-001,PAYER-DEMO,PRV-01,2026-06-15,120.00,100.00,approved
-CLM-002,PAT-1002,Marcus Chen,I10,Central Medical,95.00,,,,ENT-1002,MEM-002,PAYER-DEMO,PRV-02,2026-11-15,80.00,80.00,approved
-CLM-003,PAT-1003,Amara Patel,E11.9,Northside Practice,210.00,,,,ENT-1003,MEM-003,PAYER-DEMO,PRV-01,2026-11-15,180.00,150.00,approved
-CLM-004,PAT-1004,Lucas Rivera,J45.909,Westside Care,120.00,,,,ENT-1004,MEM-004,PAYER-DEMO,PRV-03,2026-11-15,0.00,0.00,denied
-CLM-005,PAT-1005,Olivia Reed,E10.9,Central Medical,180.00,,,,ENT-1005,MEM-005,PAYER-DEMO,PRV-02,2026-11-15,,,pending
-CLM-006,PAT-1006,Noah Brooks,I10,Westside Care,105.00,,,,ENT-1006,MEM-006,PAYER-DEMO,PRV-03,2026-11-15,90.00,70.00,approved
-CLM-007,PAT-1007,Isla Morgan,E11.9,Northside Practice,160.00,,,,ENT-1007,MEM-007,PAYER-DEMO,PRV-01,2026-11-15,140.00,120.00,approved
-CLM-008,PAT-1008,Ethan Davis,E78.5,Central Medical,invalid-amount,,,,ENT-1008,MEM-008,PAYER-DEMO,PRV-02,2026-11-15,,,pending
-CLM-009,PAT-1001,SARAH JOHNSON,E11.9,Northside Practice,75.00,1974-05-12,202.555.0199,sarah.claims@example.invalid,ENT-1001,MEM-001,PAYER-DEMO,PRV-01,2026-11-15,,,pending
-CLM-009,PAT-1001,SARAH JOHNSON,E11.9,Northside Practice,75.00,1974-05-12,202.555.0199,sarah.claims@example.invalid,ENT-1001,MEM-001,PAYER-DEMO,PRV-01,2026-11-15,,,pending
+claim_id,patient_id,patient_name,diagnosis,practice,amount,dob,phone,email,enterprise_person_key,member_id,payer_id,provider_id,service_date,allowed_amount,paid_amount,outcome,first_name,last_name,address,postal_code,gender,phone_updated_at,email_updated_at,name_updated_at
+CLM-001,PAT-1001,SARAH JOHNSON,E11.9,Northside Practice,150.00,1974-05-12,202.555.0199,sarah.claims@example.invalid,ENT-1001,MEM-001,PAYER-DEMO,PRV-01,2026-06-15,120.00,100.00,approved,Sarah,Johnson,  42 Oak   Avenue ,20001, Female ,2026-11-01T09:00:00Z,2026-10-15T09:00:00Z,
+CLM-002,PAT-1002,Marcus Chen,I10,Central Medical,95.00,,,,ENT-1002,MEM-002,PAYER-DEMO,PRV-02,2026-11-15,80.00,80.00,approved,Marcus,Chen,,,,,,
+CLM-003,PAT-1003,Amara Patel,E11.9,Northside Practice,210.00,,,,ENT-1003,MEM-003,PAYER-DEMO,PRV-01,2026-11-15,180.00,150.00,approved,Amara,Patel,,,,,,
+CLM-004,PAT-1004,Lucas Rivera,J45.909,Westside Care,120.00,,,,ENT-1004,MEM-004,PAYER-DEMO,PRV-03,2026-11-15,0.00,0.00,denied,Lucas,Rivera,,,,,,
+CLM-005,PAT-1005,Olivia Reed,E10.9,Central Medical,180.00,,,,ENT-1005,MEM-005,PAYER-DEMO,PRV-02,2026-11-15,,,pending,Olivia,Reed,,,,,,
+CLM-006,PAT-1006,Noah Brooks,I10,Westside Care,105.00,,,,ENT-1006,MEM-006,PAYER-DEMO,PRV-03,2026-11-15,90.00,70.00,approved,Noah,Brooks,,,,,,
+CLM-007,PAT-1007,Isla Morgan,E11.9,Northside Practice,160.00,,,,ENT-1007,MEM-007,PAYER-DEMO,PRV-01,2026-11-15,140.00,120.00,approved,Isla,Morgan,,,,,,
+CLM-008,PAT-1008,Ethan Davis,E78.5,Central Medical,invalid-amount,,,,ENT-1008,MEM-008,PAYER-DEMO,PRV-02,2026-11-15,,,pending,Ethan,Davis,,,,,,
+CLM-009,PAT-1001,SARAH JOHNSON,E11.9,Northside Practice,75.00,1974-05-12,202.555.0199,sarah.claims@example.invalid,ENT-1001,MEM-001,PAYER-DEMO,PRV-01,2026-11-15,,,pending,Sarah,Johnson,  42 Oak   Avenue ,20001, Female ,2026-11-01T09:00:00Z,2026-10-15T09:00:00Z,
+CLM-009,PAT-1001,SARAH JOHNSON,E11.9,Northside Practice,75.00,1974-05-12,202.555.0199,sarah.claims@example.invalid,ENT-1001,MEM-001,PAYER-DEMO,PRV-01,2026-11-15,,,pending,Sarah,Johnson,  42 Oak   Avenue ,20001, Female ,2026-11-01T09:00:00Z,2026-10-15T09:00:00Z,

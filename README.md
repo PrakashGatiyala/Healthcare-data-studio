@@ -1,6 +1,6 @@
 # HealthData Studio
 
-A browser-only React + TypeScript demonstration for technical architects: **source tables → canonical healthcare models → mastered identities → governed domain products → evidence-grounded questions**. The interface keeps a short client walkthrough on the main pages, with a shared inspector for models, rules, execution evidence and production design.
+A browser-only React + TypeScript demonstration for technical architects: **source tables → canonical healthcare models → mastered identities → governed domain products → evidence-grounded questions**. The interface keeps a short client walkthrough on the main pages, with a shared inspector for business rules, model & ontology, and execution evidence.
 
 ## Run
 
@@ -17,13 +17,13 @@ Vite prints the local address. Static hosting needs an `index.html` fallback for
 
 ## Walkthrough
 
-1. **Bronze / Sources & ingestion:** connect Salesforce (EHR), Oracle Siebel (Claims), SAP (Pharmacy), and Membership & Eligibility. Inspect file checks and switch to **Tables extracted** for raw columns and sample rows. Ingest valid data.
+1. **Bronze / Sources & ingestion:** connect Salesforce (EHR), Oracle Siebel (Claims), SAP (Pharmacy), and Membership & Eligibility. Inspect file checks and switch to **Records received** for raw columns and sample rows. Ingest valid data.
 2. **Silver / Master data:** run processing. Inspect the five stages, Sarah’s candidate, simulated feature contributions and the canonical entity model. Approve or reject Sara; Undo restores pending review. Inspect the golden record and publish Silver.
 3. **Gold / Data products:** build Member 360 and Claims 360. Select a product to see its grain, candidate records and contract. Publish products independently or publish all ready products. Privacy is part of product construction rather than Gold’s entire purpose.
 4. **Floating agent:** ask about the model/rules at any stage, or published product metrics after publication. Expand **How this answer was produced** to inspect ontology concepts, retrieved passages, versions, typed tools and snapshot provenance.
 5. **Lineage:** select a curated change and preview its effect through the same processing services. Select a KPI to inspect its dependencies. Published data remains unchanged.
 
-**Guided walkthrough** highlights the next action without making review decisions or skipping execution. **Architecture** opens the production reference. Every stage has **Model & ontology**, **Business rules**, **Execution evidence** and **In production** actions. The agent remains a floating right-side chat, with expanded and mobile modes; it is not a workflow tab.
+**Guided walkthrough** highlights the next action without making review decisions or skipping execution. **Business guide** opens the shared rules. Every stage has three inspection actions in this order: **Business rules**, **Model & ontology**, **Execution evidence**. Production architecture remains in the linked documentation rather than a UI tab. The agent remains a floating right-side chat, with expanded and mobile modes; it is not a workflow tab.
 
 See [the presenter guide](docs/PRESENTER_WALKTHROUGH.md), [production reference](docs/PRODUCTION_ARCHITECTURE.md), and [stakeholder feedback](feedback_10th_Dec_Shravanti.md).
 
@@ -47,9 +47,13 @@ Silver has normalized **Person, SourceIdentity, IdentityCrosswalk, Member, Cover
 - A person is a mastered identity; a member is a payer-specific role. Coverage is a separately keyed effective period.
 - Source patient IDs are namespaced. Equal text across systems is not sufficient for an automatic merge. Core fixtures carry explicit verified enterprise crosswalk keys; PAT-1099 deliberately does not.
 - Schema mapping, cleansing, date/amount checks, optional contact warnings, native-key deduplication and conflicting-payload quarantine are executable local rules.
-- Candidate scoring is **simulated ML**, not a trained model: name similarity contributes up to 40, DOB agreement 40, phone agreement 10 and email agreement 10. Missing fields contribute zero. Review starts at 60; scores of 85+ recommend verification. A demographic conflict prevents an automatic link. Different-ID recommendations always require stewardship.
-- Sarah / Sara scores **73.2/100** in the default fixtures. This is not a calibrated probability. Exact-ID linkage and simulated recommendations are shown separately.
-- Survivorship prefers valid EHR → Claims → Pharmacy values, with native record ID as a deterministic tie-breaker. No recency is invented. Distinct claims and medication events remain associated with the person; competing attribute values and duplicate provenance remain in internal evidence.
+- Candidate scoring is **simulated ML**, not a trained model: first-name similarity contributes up to 15, last-name similarity 15, DOB agreement 30, phone 20, address 10, postal code 5 and gender 5. Names use normalized edit similarity; other supplied attributes use exact normalized agreement. Explicit first/last names are not inferred from a display name. Missing fields contribute zero. Review starts at 60; scores of 85+ recommend verification. A demographic conflict prevents an automatic link. Different-ID recommendations always require stewardship.
+- Sarah / Sara scores **74.9/100** in the default fixtures. This is not a calibrated probability. Exact-ID linkage and simulated recommendations are shown separately.
+- Survivorship uses valid values and chooses the newest field update only when every competing valid candidate has a reliable comparable timestamp. Missing, malformed, future or incomparable times trigger **EHR → Claims → Member → Pharmacy** preference; tied timestamps use the same order. Stable native-record ordering breaks remaining source ties. Event dates, connection times and file-arrival times are not substitutes for field-update history. Valid Member demographics contribute only through a unique verified patient association with compatible DOB evidence. Distinct claims and medication events remain associated with the person; competing attribute values and duplicate provenance remain in internal evidence.
+
+Sarah demonstrates three executed cases: her email comes from the newer Member update (`sarah.member@example.invalid`); equal phone update times select EHR; an unavailable name update selects EHR by source preference. Each comparison identifies the source, file and record, including the distinct Sara Jonson candidate. Internal attributes and field-update provenance are excluded from agent-facing products.
+
+Member demographics are additional contributions, not extra clinical inputs. The eight accepted enrollment records retain their original business grain; the clinical reconciliation remains **26 − 1 invalid claim − 1 duplicate = 24**.
 
 Default masters: **9 provisional, 8 after approval, 9 after rejection**. Both decisions still describe **8 payer memberships**. Sara’s rejected identity has no verified member association, so its medication event stays in Silver rather than inventing a ninth member. Approval links 8 medication events to members; rejection links 7.
 
@@ -113,10 +117,10 @@ Context holds source scans, processing evidence, run/model/rule/ontology version
 ## Code organization and checks
 
 - `src/model/registry.ts`: schemas, semantic relationships, rules, product contracts, knowledge entries and production mapping.
-- `src/services/`: connector/core processing, simulated matching, domain modeling/products, retrieval/analytics and what-if adapters.
+- `src/services/`: connector/core processing, simulated seven-attribute matching, shared reference validation, field-update survivorship, domain modeling/products, retrieval/analytics and what-if adapters.
 - `src/domain.ts` and `src/types.ts`: contracts for raw/canonical data, evidence, products and query traces.
 - `src/context/`: shared workflow actions, publication state and cancellation.
 - `src/components/`: reusable stage intro, technical inspector, model explorer, evidence views, guided coach and floating chat.
 - `tests/`: connector, Silver, privacy, product, retrieval and impact checks; the helper transpiles modular TypeScript into a temporary directory using the existing compiler.
 
-`npm test` covers real transformation evidence, namespace safety, conflicting keys, dates/amounts, reference joins, stewardship, product grain and money reconciliation, pending values, privacy projection evidence, publication mutation checks, actual retrieval/citations, scoped follow-ups, what-if isolation and connection-order independence. `npm run build` performs TypeScript checking and creates the production bundle.
+`npm test` covers real transformation evidence, source-attributed seven-feature matching, comparable/tied/missing/invalid field times, verified Member demographics, namespace safety, conflicting keys, dates/amounts, reference joins, stewardship, product grain and money reconciliation, pending values, privacy projection evidence, publication mutation checks, actual retrieval/citations, scoped follow-ups, what-if isolation and connection-order independence. `npm run build` performs TypeScript checking and creates the production bundle.

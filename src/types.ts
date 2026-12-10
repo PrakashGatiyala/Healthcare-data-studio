@@ -49,7 +49,26 @@ export interface SourceFile {
   rows: DataRow[];
   datasetKind?: DatasetKind;
 }
+export type PatientAttribute =
+  | "name"
+  | "dob"
+  | "phone"
+  | "email"
+  | "first_name"
+  | "last_name"
+  | "address"
+  | "postal_code"
+  | "gender";
+export interface AttributeOrigin {
+  source: Source;
+  extract: string;
+  rowId: string;
+  sourceRecordId: string;
+  updatedAt: string | null;
+}
 export interface MasterRecord {
+  attributes?: Partial<Record<PatientAttribute, string>>;
+  attributeOrigins?: Partial<Record<PatientAttribute, AttributeOrigin>>;
   id: string;
   patientId: string;
   name: string;
@@ -98,6 +117,7 @@ export interface ProcessingResult {
   baseRecords: MasterRecord[];
   records: MasterRecord[];
   reviews: ReviewCase[];
+  demographicContributions: CanonicalRow[];
   canonicalRows: CanonicalRow[];
   cleansedRows: CanonicalRow[];
   retainedRows: CanonicalRow[];
@@ -111,6 +131,11 @@ export interface ProcessingResult {
   validations: SilverValidation[];
 }
 export interface CanonicalFields {
+  first_name: string | null;
+  last_name: string | null;
+  address: string | null;
+  postal_code: string | null;
+  gender: string | null;
   member_id: string | null;
   payer_id: string | null;
   provider_id: string | null;
@@ -142,6 +167,7 @@ export interface CanonicalRow {
   sourceRecordId: string;
   raw: DataRow;
   fields: CanonicalFields;
+  attributeUpdatedAt?: Partial<Record<PatientAttribute, string | null>>;
   mappings: { sourceField: string; canonicalField: CanonicalField }[];
 }
 export interface FieldChange {
@@ -177,12 +203,17 @@ export interface MatchEvidence {
 export interface SurvivorshipDecision {
   masterId: string;
   patientId: string;
-  field: "name" | "dob" | "phone" | "email";
+  field: PatientAttribute;
+  method: "newest" | "source-priority" | "absent";
+  timestampsComparable: boolean;
   candidates: {
     value: string;
     source: Source;
     rowId: string;
     sourceRecordId: string;
+    extract: string;
+    updatedAt: string | null;
+    selected: boolean;
   }[];
   value: string;
   winnerRowId: string | null;
@@ -306,7 +337,7 @@ export interface AppState {
   productImpact: ProductImpact | null;
   inspector: {
     layer: Layer;
-    tab: "model" | "rules" | "evidence" | "production";
+    tab: "model" | "rules" | "evidence";
     focus?: string;
   } | null;
   guided: boolean;

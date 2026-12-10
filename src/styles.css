@@ -2829,3 +2829,232 @@ summary:focus-visible {
 .agent-launcher span {
   display: none;
 }
+
+/* Business-first inspection and source-attributed patient decisions. */
+.business-rules-intro {
+  max-width: 780px;
+  margin-bottom: 24px;
+}
+.business-rules-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+  margin: 24px 0;
+}
+.business-rule-card {
+  border: 1px solid var(--border, #dfe5ec);
+  border-radius: 15px;
+  padding: 22px;
+  background: white;
+  min-width: 0;
+}
+.business-rule-card h3 {
+  margin: 18px 0 10px;
+  line-height: 1.4;
+}
+.business-rule-card p {
+  line-height: 1.65;
+}
+.business-rule-card .pill {
+  gap: 5px;
+}
+.business-outcome,
+.business-result {
+  padding: 13px 15px;
+  margin: 13px 0;
+  border-radius: 10px;
+  background: #f5f8fb;
+}
+.business-result {
+  border-left: 3px solid #6987c8;
+  background: #f0f5ff;
+}
+.business-outcome small,
+.business-result > small:first-child {
+  font-weight: 700;
+  color: #536880;
+}
+.business-outcome p,
+.business-result p {
+  margin: 5px 0;
+}
+.business-rule-card dl {
+  display: grid;
+  grid-template-columns: 100px minmax(0, 1fr);
+  gap: 8px;
+  font-size: 12px;
+}
+.business-rule-card dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.survivorship-policy {
+  padding: 24px;
+  border: 1px solid #bdcfea;
+  background: linear-gradient(120deg, #f1f6ff, #fbfdff);
+  border-radius: 16px;
+  margin: 22px 0;
+}
+.survivorship-policy h3 {
+  margin: 9px 0 20px;
+}
+.survivorship-sequence {
+  display: grid;
+  grid-template-columns: 1fr 18px 1fr 18px 1fr;
+  gap: 14px;
+  align-items: center;
+}
+.survivorship-sequence > div {
+  display: grid;
+  gap: 8px;
+  align-self: start;
+}
+.survivorship-sequence span {
+  color: #526478;
+  line-height: 1.55;
+  font-size: 13px;
+}
+.survivorship-sequence svg {
+  color: #4268a8;
+}
+.source-priority {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px;
+  margin: 22px 0 12px;
+}
+.source-priority > span {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-weight: 650;
+  font-size: 14px;
+}
+.source-priority b {
+  display: inline-grid;
+  place-items: center;
+  border-radius: 50%;
+  width: 25px;
+  height: 25px;
+  background: #dfeaff;
+  color: #2e538b;
+}
+.identity-flow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 15px 0;
+}
+.identity-flow span {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 650;
+  color: #345583;
+}
+.comparison-profiles {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 15px;
+  margin: 20px 0;
+}
+.comparison-profiles > div {
+  padding: 18px;
+  border-radius: 12px;
+  background: #f3f7fc;
+  border: 1px solid #d9e3f0;
+}
+.comparison-profiles h4 {
+  font-size: 17px;
+  margin: 8px 0;
+}
+.matching-evidence table {
+  min-width: 850px;
+}
+.matching-evidence th small,
+.matching-evidence td small,
+.survivorship-evidence td small {
+  display: block;
+  font-weight: 400;
+  color: #62758b;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  font-size: 11px;
+  margin-top: 7px;
+  max-width: 250px;
+}
+.matching-agreement td {
+  background: #f2faf6;
+}
+.unavailable-feature td {
+  background: #f8fafc;
+}
+.matching-score {
+  padding: 17px;
+  border-left: 3px solid #6987c8;
+  background: #f1f6ff;
+  border-radius: 8px;
+  margin-top: 15px;
+}
+.matching-score p {
+  margin-bottom: 0;
+}
+.field-picker {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  font-size: 13px;
+  font-weight: 600;
+  margin: 20px 0;
+}
+.field-picker select {
+  border: 1px solid #c8d5e4;
+  border-radius: 8px;
+  background: white;
+  padding: 9px 32px 9px 12px;
+  color: #30465f;
+}
+.survivor-explanation {
+  padding: 16px;
+  background: #f3f8ff;
+  border-radius: 10px;
+  margin-bottom: 14px;
+}
+.survivor-explanation h4 {
+  margin: 12px 0;
+  overflow-wrap: anywhere;
+}
+.survivor-selected td {
+  background: #edf8f1;
+  font-weight: 600;
+}
+.survivorship-evidence .tablewrap {
+  margin: 14px 0;
+}
+@media (max-width: 850px) {
+  .business-rules-grid {
+    grid-template-columns: 1fr;
+  }
+}
+@media (max-width: 600px) {
+  .business-rule-card,
+  .survivorship-policy {
+    padding: 17px;
+  }
+  .survivorship-sequence {
+    grid-template-columns: 1fr;
+  }
+  .sequence-arrow {
+    transform: rotate(90deg);
+    justify-self: center;
+  }
+  .comparison-profiles {
+    grid-template-columns: 1fr;
+  }
+  .source-priority {
+    gap: 10px;
+  }
+}

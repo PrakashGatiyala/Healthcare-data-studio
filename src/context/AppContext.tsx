@@ -394,7 +394,7 @@ function useAppState() {
       ),
     openInspector: (
       layer: Layer,
-      tab: NonNullable<AppState["inspector"]>["tab"] = "model",
+      tab: NonNullable<AppState["inspector"]>["tab"] = "rules",
       focus?: string,
     ) =>
       setState((previous) => ({

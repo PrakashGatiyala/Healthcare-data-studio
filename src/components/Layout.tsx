@@ -74,10 +74,10 @@ export default function Layout() {
             <Outlet />
           </div>
           <div className="footer">
-            Frontend POC · Synthetic connectors only · Source data stays in
-            browser memory and clears on refresh. Processing, matching and
-            privacy rules are demonstrations; analytical counts are calculated
-            locally. No database or LLM connection.
+            Healthcare demonstration · Synthetic patient, claim, medication and
+            enrollment records. Processing stays in your browser and clears on
+            refresh. Identity scores and agent responses are simulations;
+            analytics are calculated locally.
           </div>
         </div>
       </main>

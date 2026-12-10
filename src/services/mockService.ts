@@ -1,4 +1,10 @@
-import { datasetKind, isClinicalDataset } from "../model/registry";
+import { inspectReferences } from "./referenceService";
+import {
+  datasetKind,
+  isClinicalDataset,
+  SURVIVOR_PRIORITY,
+  SNAPSHOT_DATE,
+} from "../model/registry";
 import { nameSimilarity, scoreCandidate } from "./matching";
 import type {
   AnalyticsResult,
@@ -9,6 +15,8 @@ import type {
   ImpactResult,
   KpiDefinition,
   KpiId,
+  PatientAttribute,
+  AttributeOrigin,
   CanonicalField,
   CanonicalFields,
   CanonicalRow,
@@ -52,14 +60,15 @@ export const CONNECTORS: ConnectorDefinition[] = [
     id: "salesforce",
     name: "Salesforce",
     source: "EHR",
-    description: "Patient demographics and diagnosis codes",
+    description: "Patient details, recorded diagnoses and care practices",
     extracts: ["ehr_synthetic.csv", "ehr_corrupted.json"],
   },
   {
     id: "siebel",
     name: "Oracle Siebel",
     source: "Claims",
-    description: "Claim headers, service lines and provider reference data",
+    description:
+      "Submitted medical claims, billed services and supplied payment decisions",
     extracts: [
       "claims_synthetic.csv",
       "claim_lines.csv",
@@ -71,14 +80,15 @@ export const CONNECTORS: ConnectorDefinition[] = [
     id: "sap",
     name: "SAP",
     source: "Pharmacy",
-    description: "Medication dispense history",
+    description: "Medications dispensed and recorded dispensing dates",
     extracts: ["pharmacy_synthetic.csv"],
   },
   {
     id: "membership",
     name: "Membership & Eligibility",
     source: "Membership",
-    description: "Authoritative payer members and coverage periods",
+    description:
+      "Member enrollment, health plans and recorded coverage periods",
     extracts: ["members.json", "coverage.json"],
   },
 ];
@@ -295,12 +305,9 @@ export async function ingestBronze(files: SourceFile[]) {
     );
 }
 
-const sourcePriority: Record<Source, number> = {
-  EHR: 0,
-  Claims: 1,
-  Pharmacy: 2,
-  Membership: 3,
-};
+const sourcePriority = Object.fromEntries(
+  SURVIVOR_PRIORITY.map((source, i) => [source, i]),
+) as Record<Source, number>;
 const collapse = (value: string) => value.trim().replace(/\s+/g, " ");
 const normalizeKey = (value: string) =>
   value
@@ -308,6 +315,11 @@ const normalizeKey = (value: string) =>
     .toLowerCase()
     .replace(/[\s-]+/g, "_");
 const aliases: Record<CanonicalField, string[]> = {
+  first_name: ["first_name", "first_name__c"],
+  last_name: ["last_name", "last_name__c"],
+  address: ["address", "address__c"],
+  postal_code: ["postal_code", "postal_code__c"],
+  gender: ["gender", "gender__c"],
   member_id: ["member_id"],
   payer_id: ["payer_id"],
   provider_id: ["provider_id"],
@@ -331,6 +343,20 @@ const aliases: Record<CanonicalField, string[]> = {
 };
 
 export const CANONICAL_SCHEMA = [
+  {
+    Field: "first_name / last_name / address / postal_code / gender",
+    Type: "string | null",
+    Required: "Optional",
+    Rule: "Use supplied attributes only. Collapse whitespace; uppercase address/postal/gender comparison labels. Do not infer missing names, address or gender.",
+    Mapping: "Explicit source aliases; Salesforce supports __c fields",
+  },
+  {
+    Field: "<attribute>_updated_at",
+    Type: "ISO timestamp with timezone | null",
+    Required: "Optional",
+    Rule: "Reliable field-level source update at or before the analytical snapshot; separate from business payload and event/ingestion times.",
+    Mapping: "Explicit source attribute history; never inferred",
+  },
   {
     Field: "patient_id",
     Type: "string",
@@ -397,6 +423,14 @@ export const CANONICAL_SCHEMA = [
 ];
 export const MASTER_SCHEMA = [
   {
+    Field: "attributes / attributeOrigins",
+    Type: "private patient attributes + source provenance",
+    Required: "Optional",
+    Rule: "First/last names are explicit source fields, never split from a full name. Retain address, postal code, gender, source file, record and reliable per-field update time; never expose to agent products.",
+    Mapping:
+      "EHR, Claims, Member and Pharmacy supplied attributes and <attribute>_updated_at columns",
+  },
+  {
     Field: "id / patientId / patientIds",
     Type: "string / string / string[]",
     Required: "Yes",
@@ -407,7 +441,7 @@ export const MASTER_SCHEMA = [
     Field: "name / dob / phone / email",
     Type: "string (empty if absent)",
     Required: "Optional",
-    Rule: "Valid EHR → Claims → Pharmacy; native key breaks ties; selection evidence retained",
+    Rule: "Valid values; newest only with comparable field times, otherwise EHR → Claims → Member → Pharmacy; evidence retained",
     Mapping: "Canonical patient_name, dob, phone, email",
   },
   {
@@ -445,15 +479,15 @@ export const SILVER_STEPS: Omit<
 >[] = [
   {
     id: "schema",
-    title: "Preprocessing & schema standardization",
+    title: "Align patient and healthcare details",
     rules: [
-      "Map source field aliases into a canonical record without cleaning its values yet.",
+      "Give patient details, claims and medication records consistent business meanings while keeping the original supplied values.",
       "Attach connector, feed, native record key, extract and original row locator. Unmapped columns stay in the raw snapshot.",
     ],
   },
   {
     id: "cleansing",
-    title: "Data cleansing & normalization",
+    title: "Check and clean supplied details",
     rules: [
       "Trim/collapse whitespace; lowercase email; uppercase diagnosis and patient ID; normalize supported phones and year-first dates.",
       "Normalize medication label casing against this demo's label list; this is not clinical terminology mapping.",
@@ -462,7 +496,7 @@ export const SILVER_STEPS: Omit<
   },
   {
     id: "deduplication",
-    title: "Record deduplication",
+    title: "Recognize repeated submissions",
     rules: [
       "Group by connector + feed + native record key, then compare the entire normalized canonical payload.",
       "Keep one identical record and retain every duplicate's provenance. Quarantine all records sharing a key with conflicting payloads.",
@@ -474,21 +508,52 @@ export const SILVER_STEPS: Omit<
     title: "Patient identity matching",
     rules: [
       "ID-001: link only supplied verified enterprise keys with nonconflicting DOB evidence; native identifiers remain source-scoped.",
-      "ID-002: compare name, DOB and available contacts with a versioned simulated feature-weighted model. Conflicting DOBs require manual verification.",
-      "Name weight 40, DOB 40, phone 10, email 10. Missing features contribute zero. Scores are not calibrated probabilities and never automatically merge different-ID candidates.",
+      "Compare first name, last name, DOB, phone, address, postal code and gender. Show the supplying source for each attribute. Conflicting DOBs require manual verification.",
+      "Weights: first name 15%, last name 15%, DOB 30%, phone 20%, address 10%, postal code 5%, gender 5%. Missing evidence is unavailable, not disagreement. Scores >=60 enter review; >=85 recommend verification. Different identities never merge without approval.",
     ],
   },
   {
     id: "survivorship",
-    title: "Survivorship & master record merge",
+    title: "Survivorship: choose trusted patient details",
     rules: [
-      "Select valid demographics/contact values from EHR, then Claims, then Pharmacy. Native record ID breaks source ties; no recency is inferred.",
+      "Valid values first. Compare newest field update times only when every competing candidate has a reliable time; ties or unavailable times use EHR → Claims → Member → Pharmacy. Native record ID breaks same-source ties. Never use ingestion or event dates.",
       "Retain distinct diagnoses, practices, claims and medication events. Preserve input locators and duplicate provenance.",
       "Approved reviews join master groups; rejected reviews keep them separate. Undo rebuilds from the original retained rows.",
     ],
   },
 ];
 
+export const PATIENT_ATTRIBUTES: PatientAttribute[] = [
+  "name",
+  "dob",
+  "phone",
+  "email",
+  "first_name",
+  "last_name",
+  "address",
+  "postal_code",
+  "gender",
+];
+function sourceUpdateTime(value: unknown): string | null {
+  if (
+    typeof value !== "string" ||
+    !/^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(
+      value,
+    )
+  )
+    return null;
+  const calendar = value.slice(0, 10);
+  const day = new Date(`${calendar}T00:00:00Z`);
+  const instant = new Date(value);
+  if (
+    !Number.isFinite(day.getTime()) ||
+    day.toISOString().slice(0, 10) !== calendar ||
+    !Number.isFinite(instant.getTime()) ||
+    instant.toISOString() > `${SNAPSHOT_DATE}T23:59:59.999Z`
+  )
+    return null;
+  return instant.toISOString();
+}
 function compareRows(a: CanonicalRow, b: CanonicalRow) {
   return (
     sourcePriority[a.source] - sourcePriority[b.source] ||
@@ -582,7 +647,9 @@ function canonicalize(
       ? fields.patient_id
       : file.source === "Claims"
         ? fields.claim_id
-        : fields.rx_id;
+        : file.source === "Membership"
+          ? fields.member_id
+          : fields.rx_id;
   return {
     id,
     connectorId: file.connectorId,
@@ -591,6 +658,12 @@ function canonicalize(
     rowNumber: index + 1,
     sourceRecordId: native?.trim() || "",
     raw: structuredClone(raw),
+    attributeUpdatedAt: Object.fromEntries(
+      PATIENT_ATTRIBUTES.map((field) => [
+        field,
+        sourceUpdateTime(raw[`${field}_updated_at`]),
+      ]),
+    ),
     fields,
     mappings,
   };
@@ -631,6 +704,24 @@ function cleanse(
         field,
         collapse(value) || null,
         "Trim leading/trailing whitespace; collapse repeated whitespace; blank → null",
+      );
+  }
+  for (const field of ["address", "postal_code", "gender"] as const) {
+    if (fields[field])
+      set(
+        field,
+        fields[field].toUpperCase(),
+        "Normalize supplied comparison label; no inference or address verification",
+      );
+  }
+  for (const field of PATIENT_ATTRIBUTES) {
+    const supplied = row.raw[`${field}_updated_at`];
+    if (supplied && !sourceUpdateTime(supplied))
+      addIssue(
+        `${field}_updated_at`,
+        "type",
+        "warning",
+        "Unreliable field update time; survivorship uses source preference when times cannot be compared.",
       );
   }
   if (fields.patient_id)
@@ -748,7 +839,9 @@ function cleanse(
         ? fields.patient_id || ""
         : row.source === "Claims"
           ? fields.claim_id || ""
-          : fields.rx_id || "",
+          : row.source === "Membership"
+            ? `${fields.payer_id}:${fields.member_id}`
+            : fields.rx_id || "",
   };
 }
 
@@ -760,32 +853,92 @@ function buildMasters(
     confidence: number;
   }[],
   duplicates: DuplicateEvidence[],
+  contributions: CanonicalRow[] = [],
 ) {
   const survivorship: SurvivorshipDecision[] = [];
+  const keys = (rows: CanonicalRow[]) =>
+    unique(rows.map((r) => r.fields.enterprise_person_key).filter(Boolean));
   const records = groups.map((group): MasterRecord => {
     const rows = [...group.rows].sort(compareRows);
+    const groupKeys = keys(rows);
+    const dobs = unique(rows.map((r) => r.fields.dob).filter(Boolean));
+    const memberRows = contributions.filter((r) => {
+      const key = r.fields.enterprise_person_key;
+      return (
+        key &&
+        groupKeys.includes(key) &&
+        groups.filter((g) => keys(g.rows).includes(key)).length === 1 &&
+        (!r.fields.dob ||
+          !dobs.length ||
+          (dobs.length === 1 && dobs[0] === r.fields.dob))
+      );
+    });
+    const allCandidates = [...rows, ...memberRows];
     const selected = { name: "", dob: "", phone: "", email: "" };
-    for (const field of ["name", "dob", "phone", "email"] as const) {
+    const attributes: Partial<Record<PatientAttribute, string>> = {};
+    const attributeOrigins: Partial<Record<PatientAttribute, AttributeOrigin>> =
+      {};
+    for (const field of PATIENT_ATTRIBUTES) {
       const canonicalField = field === "name" ? "patient_name" : field;
-      const candidates = rows
+      const candidates = allCandidates
         .filter((row) => row.fields[canonicalField])
         .map((row) => ({
-          value: row.fields[canonicalField]!,
+          value: String(row.fields[canonicalField]),
           source: row.source,
           rowId: row.id,
           sourceRecordId: row.sourceRecordId,
+          extract: row.extract,
+          updatedAt: row.attributeUpdatedAt?.[field] || null,
+          selected: false,
         }));
-      selected[field] = candidates[0]?.value || "";
+      const comparable =
+        candidates.length > 0 && candidates.every((c) => !!c.updatedAt);
+      candidates.sort(
+        (a, b) =>
+          (comparable ? b.updatedAt!.localeCompare(a.updatedAt!) : 0) ||
+          SURVIVOR_PRIORITY.indexOf(a.source) -
+            SURVIVOR_PRIORITY.indexOf(b.source) ||
+          a.sourceRecordId.localeCompare(b.sourceRecordId) ||
+          a.extract.localeCompare(b.extract) ||
+          a.rowId.localeCompare(b.rowId),
+      );
+      const winner = candidates[0];
+      if (winner) {
+        winner.selected = true;
+        attributes[field] = winner.value;
+        attributeOrigins[field] = {
+          source: winner.source,
+          extract: winner.extract,
+          rowId: winner.rowId,
+          sourceRecordId: winner.sourceRecordId,
+          updatedAt: winner.updatedAt,
+        };
+      }
+      if (field in selected)
+        Object.assign(selected, { [field]: winner?.value || "" });
+      const newestUnique =
+        comparable &&
+        candidates.length > 1 &&
+        winner.updatedAt !== candidates[1].updatedAt;
+      const method = !winner
+        ? ("absent" as const)
+        : newestUnique
+          ? ("newest" as const)
+          : ("source-priority" as const);
       survivorship.push({
         masterId: group.id,
         patientId: group.patientId,
         field,
         candidates,
-        value: selected[field],
-        winnerRowId: candidates[0]?.rowId || null,
-        reason: candidates.length
-          ? `Valid ${candidates[0].source} value wins: EHR → Claims → Pharmacy; native record ID breaks source ties.`
-          : "No valid supplied value; field remains absent.",
+        value: winner?.value || "",
+        winnerRowId: winner?.rowId || null,
+        method,
+        timestampsComparable: comparable,
+        reason: !winner
+          ? "No valid supplied value; patient detail remains absent."
+          : newestUnique
+            ? `Newest valid ${winner.source === "Membership" ? "Member" : winner.source} field update wins (${winner.updatedAt}); all competing times are comparable.`
+            : `${comparable ? "Field update times tie or only one value is available" : "One or more field update times are unavailable or unreliable"}; EHR → Claims → Member → Pharmacy preference selects ${winner.source === "Membership" ? "Member" : winner.source}. Stable native record order resolves same-source ties.`,
       });
     }
     const provenance = (row: CanonicalRow) =>
@@ -805,6 +958,8 @@ function buildMasters(
       id: group.id,
       patientId: group.patientId,
       ...selected,
+      attributes,
+      attributeOrigins,
       diagnosis: labels("diagnosis"),
       practices: labels("practice"),
       medications: labels("medication"),
@@ -827,7 +982,10 @@ function buildMasters(
           provenance: provenance(row),
         })),
       sources: unique(rows.map((row) => row.source)),
-      sourceRecords: rows.flatMap(provenance).sort(),
+      sourceRecords: [
+        ...rows.flatMap(provenance),
+        ...memberRows.map((r) => r.id),
+      ].sort(),
       canonicalRowIds: rows.map((row) => row.id),
       patientIds: unique(rows.map((row) => row.fields.patient_id!)).sort(),
       confidence: group.confidence,
@@ -842,7 +1000,10 @@ export function validateSilver(result: ProcessingResult): SilverValidation[] {
     unique(
       result.issues
         .filter(
-          (issue) => issue.severity === "error" && codes.includes(issue.code),
+          (issue) =>
+            issue.severity === "error" &&
+            codes.includes(issue.code) &&
+            result.canonicalRows.some((row) => row.id === issue.rowId),
         )
         .map((issue) => issue.rowId),
     );
@@ -906,7 +1067,11 @@ export function validateSilver(result: ProcessingResult): SilverValidation[] {
     (record) => record.canonicalRowIds,
   );
   const retainedIds = new Set(result.retainedRows.map((row) => row.id));
-  const retainedById = new Map(result.retainedRows.map((row) => [row.id, row]));
+  const retainedById = new Map(
+    [...result.retainedRows, ...(result.demographicContributions || [])].map(
+      (row) => [row.id, row],
+    ),
+  );
   const provenanceErrors = result.records.filter(
     (record) =>
       !record.canonicalRowIds.length ||
@@ -919,17 +1084,19 @@ export function validateSilver(result: ProcessingResult): SilverValidation[] {
       ) ||
       record.canonicalRowIds.some((id) => !record.sourceRecords.includes(id)) ||
       result.survivorship.filter((item) => item.masterId === record.id)
-        .length !== 4 ||
+        .length !== PATIENT_ATTRIBUTES.length ||
       result.survivorship.some(
         (item) =>
           item.masterId === record.id &&
           !!item.value &&
           (!item.winnerRowId ||
-            !record.canonicalRowIds.includes(item.winnerRowId) ||
+            !record.sourceRecords.includes(item.winnerRowId) ||
             retainedById.get(item.winnerRowId)?.fields[
               item.field === "name" ? "patient_name" : item.field
             ] !== item.value ||
-            record[item.field] !== item.value),
+            (item.field in record
+              ? record[item.field as "name" | "dob" | "phone" | "email"]
+              : record.attributes?.[item.field]) !== item.value),
       ),
   ).length;
   const allIds = new Set(result.canonicalRows.map((row) => row.id));
@@ -1144,6 +1311,7 @@ export function applyReviews(result: ProcessingResult): ProcessingResult {
       }))
       .sort((a, b) => a.id.localeCompare(b.id)),
     result.duplicates,
+    result.demographicContributions || [],
   );
   const stages = result.stages.map((stage) =>
     stage.id === "matching"
@@ -1252,6 +1420,27 @@ export async function processSilver(
         });
     }
   }
+  const { references } = inspectReferences(files);
+  const demographicContributions = (references.members || []).flatMap(
+    (member) => {
+      const file = files.find((f) =>
+        member.id.startsWith(`${f.connectorId}:${f.name}:`),
+      )!;
+      const rowNumber = Number(member.id.slice(member.id.lastIndexOf(":") + 1));
+      const raw = file.rows[rowNumber - 1];
+      const beforeIssues = issues.length;
+      const mapped = canonicalize(
+        file,
+        { ...raw, patient_id: raw.member_id },
+        rowNumber - 1,
+        issues,
+      );
+      const row = cleanse(mapped, changes, issues);
+      return issues.slice(beforeIssues).some((i) => i.severity === "error")
+        ? []
+        : [row];
+    },
+  );
   const built = buildMasters(
     groups.map((group) => ({
       ...group,
@@ -1278,6 +1467,7 @@ export async function processSilver(
       confidence: group.rows.length > 1 ? 100 : 0,
     })),
     duplicates,
+    demographicContributions,
   );
   const reviews: ReviewCase[] = [];
   for (let i = 0; i < built.records.length; i++)
@@ -1300,7 +1490,9 @@ export async function processSilver(
       const sharedEnterprise = keys(left).some((key) =>
         keys(right).includes(key),
       );
-      if (!sharedEnterprise && model.score < 60) continue;
+      if (!sharedEnterprise && model.score < 60 && !model.conflict) continue;
+      // A DOB disagreement creates review only when the names also support candidacy.
+      if (!sharedEnterprise && model.conflict && similarity < 60) continue;
       const sameDob = !!left.dob && left.dob === right.dob;
       reviews.push({
         id: `review-${left.id}-${right.id}`,
@@ -1334,7 +1526,7 @@ export async function processSilver(
             left: left.dob || "Missing",
             right: right.dob || "Missing",
             result: sameDob
-              ? "Exact agreement (+40 simulated contribution)"
+              ? "Exact agreement (+30 simulated contribution)"
               : left.dob && right.dob
                 ? "Conflict; verify before approval"
                 : "Insufficient DOB evidence",
@@ -1363,7 +1555,7 @@ export async function processSilver(
       eligible.length,
       "canonical rows",
       "eligible rows",
-      `${changes.length} field changes; ${quarantine.filter(({ row }) => !eligible.some((item) => item.id === row.id)).length} invalid rows quarantined; ${issues.filter((issue) => issue.severity === "warning").length} optional-field warnings.`,
+      `${changes.filter((c) => canonicalRows.some((r) => r.id === c.rowId)).length} field changes; ${quarantine.filter(({ row }) => !eligible.some((item) => item.id === row.id)).length} invalid rows quarantined; ${issues.filter((issue) => issue.severity === "warning").length} optional-field warnings.`,
     ],
     [
       eligible.length,
@@ -1384,18 +1576,23 @@ export async function processSilver(
       built.records.length,
       "candidate masters",
       "output masters",
-      "Field winners selected by explicit source priority; review decisions not yet applied.",
+      "Patient details selected using comparable field updates or explained source preference; distinct healthcare events retained.",
     ],
   ];
   const result: ProcessingResult = {
     inputCount: canonicalRows.length,
     uniqueCount: retainedRows.length,
     duplicateCount: duplicates.length,
-    standardizedCount: new Set(changes.map((change) => change.rowId)).size,
+    standardizedCount: new Set(
+      changes
+        .filter((c) => canonicalRows.some((r) => r.id === c.rowId))
+        .map((change) => change.rowId),
+    ).size,
     baseRecords: built.records,
     records: built.records,
     reviews,
     canonicalRows,
+    demographicContributions,
     cleansedRows,
     retainedRows,
     changes,
@@ -1529,6 +1726,27 @@ function fieldPrivacyPolicy(
         "An identity or source-trace identifier is internal to the workspace and excluded from Gold.",
     };
   }
+  if (general.startsWith("attributeOrigins."))
+    return {
+      classification: "Direct identifier",
+      action: "exclude",
+      targetPath: null,
+      reason:
+        "Source file, record and field update evidence is private and excluded from published products.",
+    };
+  if (general.startsWith("attributes."))
+    return {
+      classification:
+        general === "attributes.dob" ||
+        general === "attributes.gender" ||
+        general === "attributes.postal_code"
+          ? "Quasi-identifier"
+          : "Direct identifier",
+      action: "exclude",
+      targetPath: null,
+      reason:
+        "Additional matching attributes are private evidence; only the approved analytics projection is published.",
+    };
   if (general === "dob")
     return {
       classification: "Quasi-identifier",
@@ -2494,7 +2712,7 @@ export async function runAnalytics(
       )
     )
       return answer(
-        "Silver maps source fields, normalizes whitespace/contact/date values, quarantines invalid required data and removes identical duplicate keys. Conflicting keys are quarantined. Exact-ID demographic links and manual candidate reviews feed deterministic EHR → Claims → Pharmacy survivorship. Unresolved reviews or blocking validation prevent publication.",
+        "Silver maps source fields, normalizes whitespace/contact/date values, quarantines invalid required data and removes identical duplicate keys. Conflicting keys are quarantined. Exact-ID demographic links and manual candidate reviews feed field-update-aware EHR → Claims → Member → Pharmacy survivorship. Unresolved reviews or blocking validation prevent publication.",
       );
     if (/gold|privacy|de.identif|tokeniz|sensitive/i.test(question))
       return answer(

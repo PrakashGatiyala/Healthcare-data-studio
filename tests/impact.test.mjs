@@ -163,12 +163,18 @@ test("new identity reviews after a source change block projected Gold", async ()
   const changed = structuredClone(files);
   changed.find((file) => file.source === "EHR").rows[1].Full_Name__c =
     "Completely Different";
+  Object.assign(changed.find((file) => file.source === "EHR").rows[1], {
+    first_name: "Completely",
+    last_name: "Different",
+  });
   changed
     .find((file) => file.source === "Pharmacy")
     .rows.push({
       rx_id: "RX-TEST",
       patient_id: "PAT-8888",
       patient_name: "Marcus Chen",
+      first_name: "Marcus",
+      last_name: "Chen",
       medication: "Test",
       dispense_date: "2026-01-01",
       dob: "1988-09-03",

@@ -7,7 +7,15 @@
     "Email__c": " SARAH@EXAMPLE.INVALID ",
     "diagnosis": " e11.9 ",
     "practice": " Northside   Practice ",
-    "enterprise_person_key": "ENT-1001"
+    "enterprise_person_key": "ENT-1001",
+    "first_name": "Sarah",
+    "last_name": "Johnson",
+    "address": "  42 Oak   Avenue ",
+    "postal_code": "20001",
+    "gender": " Female ",
+    "phone_updated_at": "2026-11-01T09:00:00Z",
+    "email_updated_at": "2026-10-01T09:00:00Z",
+    "name_updated_at": "2026-10-01T09:00:00Z"
   },
   {
     "patient_id": "PAT-1002",
@@ -17,7 +25,9 @@
     "Email__c": "marcus@example.invalid",
     "diagnosis": "I10",
     "practice": "Central Medical",
-    "enterprise_person_key": "ENT-1002"
+    "enterprise_person_key": "ENT-1002",
+    "first_name": "Marcus",
+    "last_name": "Chen"
   },
   {
     "patient_id": "PAT-1003",
@@ -27,7 +37,9 @@
     "Email__c": "amara@example.invalid",
     "diagnosis": "E11.9",
     "practice": "Northside Practice",
-    "enterprise_person_key": "ENT-1003"
+    "enterprise_person_key": "ENT-1003",
+    "first_name": "Amara",
+    "last_name": "Patel"
   },
   {
     "patient_id": "PAT-1004",
@@ -37,7 +49,9 @@
     "Email__c": "lucas@example.invalid",
     "diagnosis": "J45.909",
     "practice": "Westside Care",
-    "enterprise_person_key": "ENT-1004"
+    "enterprise_person_key": "ENT-1004",
+    "first_name": "Lucas",
+    "last_name": "Rivera"
   },
   {
     "patient_id": "PAT-1005",
@@ -47,7 +61,9 @@
     "Email__c": "olivia@example.invalid",
     "diagnosis": "E10.9",
     "practice": "Central Medical",
-    "enterprise_person_key": "ENT-1005"
+    "enterprise_person_key": "ENT-1005",
+    "first_name": "Olivia",
+    "last_name": "Reed"
   },
   {
     "patient_id": "PAT-1006",
@@ -57,7 +73,9 @@
     "Email__c": "noah@example.invalid",
     "diagnosis": "I10",
     "practice": "Westside Care",
-    "enterprise_person_key": "ENT-1006"
+    "enterprise_person_key": "ENT-1006",
+    "first_name": "Noah",
+    "last_name": "Brooks"
   },
   {
     "patient_id": "PAT-1007",
@@ -67,7 +85,9 @@
     "Email__c": "isla@example.invalid",
     "diagnosis": "E11.9",
     "practice": "Northside Practice",
-    "enterprise_person_key": "ENT-1007"
+    "enterprise_person_key": "ENT-1007",
+    "first_name": "Isla",
+    "last_name": "Morgan"
   },
   {
     "patient_id": "PAT-1008",
@@ -77,6 +97,8 @@
     "Email__c": "ethan@example.invalid",
     "diagnosis": "E78.5",
     "practice": "Central Medical",
-    "enterprise_person_key": "ENT-1008"
+    "enterprise_person_key": "ENT-1008",
+    "first_name": "Ethan",
+    "last_name": "Davis"
   }
 ]

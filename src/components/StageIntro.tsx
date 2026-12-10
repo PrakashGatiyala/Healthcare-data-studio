@@ -1,4 +1,4 @@
-import { BookOpen, FileSearch, Network, Workflow } from "lucide-react";
+import { BookOpen, FileSearch, Network } from "lucide-react";
 import { useApp } from "../context/AppContext";
 import type { Layer } from "../domain";
 export default function StageIntro({
@@ -25,27 +25,21 @@ export default function StageIntro({
       <div className="inspection-actions">
         <button
           className="btn secondary small"
-          onClick={() => openInspector(layer, "model")}
-        >
-          <Network size={15} /> Model & ontology
-        </button>
-        <button
-          className="btn secondary small"
           onClick={() => openInspector(layer, "rules")}
         >
           <BookOpen size={15} /> Business rules
         </button>
         <button
           className="btn secondary small"
+          onClick={() => openInspector(layer, "model")}
+        >
+          <Network size={15} /> Model & ontology
+        </button>
+        <button
+          className="btn secondary small"
           onClick={() => openInspector(layer, "evidence")}
         >
           <FileSearch size={15} /> Execution evidence
-        </button>
-        <button
-          className="textbtn"
-          onClick={() => openInspector(layer, "production")}
-        >
-          <Workflow size={15} /> In production
         </button>
       </div>
     </section>

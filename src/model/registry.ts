@@ -9,10 +9,31 @@ import type {
   ProductMetric,
 } from "../domain";
 export const VERSIONS = {
-  model: "healthcare-model/2.0",
-  rules: "rules/2.0",
-  ontology: "healthcare-ontology/2.0",
-  matching: "simulated-match/1.0",
+  model: "healthcare-model/2.1",
+  rules: "rules/3.0",
+  ontology: "healthcare-ontology/2.1",
+  matching: "simulated-match/2.0",
+};
+export const MATCHING_ATTRIBUTES = [
+  { field: "first_name", label: "First name", weight: 15, fuzzy: true },
+  { field: "last_name", label: "Last name", weight: 15, fuzzy: true },
+  { field: "dob", label: "DOB", weight: 30, fuzzy: false },
+  { field: "phone", label: "Phone", weight: 20, fuzzy: false },
+  { field: "address", label: "Address", weight: 10, fuzzy: false },
+  { field: "postal_code", label: "Postal code", weight: 5, fuzzy: false },
+  { field: "gender", label: "Gender", weight: 5, fuzzy: false },
+] as const;
+export const SURVIVOR_PRIORITY = [
+  "EHR",
+  "Claims",
+  "Membership",
+  "Pharmacy",
+] as const;
+export const SOURCE_BUSINESS_NAMES = {
+  EHR: "Patient care records",
+  Claims: "Medical claims",
+  Pharmacy: "Medication dispensing",
+  Membership: "Member enrollment & coverage",
 };
 export const SNAPSHOT_DATE = "2026-12-01";
 export const DATASETS: Record<
@@ -91,6 +112,31 @@ export const ENTITIES: ModelEntity[] = [
     synonyms: ["patient", "golden record", "master patient", "person master"],
     ruleIds: ["ID-001", "ID-002", "SUR-001"],
     fields: fields([
+      [
+        "first_name",
+        "string | null",
+        false,
+        "Explicit supplied first name; never inferred from full name",
+      ],
+      ["last_name", "string | null", false, "Explicit supplied last name"],
+      [
+        "address",
+        "string | null",
+        false,
+        "Supplied residential address; private",
+      ],
+      [
+        "postal_code",
+        "string | null",
+        false,
+        "Supplied postal code; no geographic inference",
+      ],
+      [
+        "gender",
+        "string | null",
+        false,
+        "Supplied gender label; never inferred",
+      ],
       ["person_id", "string", true, "Stable mastered identity"],
       ["name", "string", false, "Winning display name"],
       ["dob", "date", false, "Validated date of birth"],
@@ -156,6 +202,40 @@ export const ENTITIES: ModelEntity[] = [
     synonyms: ["insured", "beneficiary", "enrollee", "membership"],
     ruleIds: ["REF-001"],
     fields: fields([
+      [
+        "first_name",
+        "string | null",
+        false,
+        "Explicit supplied first name; never inferred from full name",
+      ],
+      ["last_name", "string | null", false, "Explicit supplied last name"],
+      [
+        "address",
+        "string | null",
+        false,
+        "Supplied residential address; private",
+      ],
+      [
+        "postal_code",
+        "string | null",
+        false,
+        "Supplied postal code; no geographic inference",
+      ],
+      [
+        "gender",
+        "string | null",
+        false,
+        "Supplied gender label; never inferred",
+      ],
+      [
+        "patient_name",
+        "string | null",
+        false,
+        "Optional supplied patient attribute",
+      ],
+      ["dob", "string | null", false, "Optional supplied patient attribute"],
+      ["phone", "string | null", false, "Optional supplied patient attribute"],
+      ["email", "string | null", false, "Optional supplied patient attribute"],
       ["member_id", "string", true, "Payer-scoped identifier"],
       ["payer_id", "string", true, "Payer namespace"],
       ["enterprise_person_key", "string", true, "Verified person crosswalk"],
@@ -462,6 +542,131 @@ export const RELATIONSHIPS: ModelRelationship[] = [
   ["Claim", "Claims360", "projects to", "1:1 per snapshot"],
   ["Member360", "Claims360", "joins through member_token", "1:N"],
 ].map(([from, to, label, cardinality]) => ({ from, to, label, cardinality }));
+const BUSINESS_CONTEXT: Record<string, [string, string]> = {
+  "ING-001": [
+    "Can we receive these healthcare records safely?",
+    "Accept readable patient, claim, medication and enrollment files; set damaged or unsupported files aside for investigation.",
+  ],
+  "CAN-001": [
+    "Do different systems mean the same thing by these patient details?",
+    "Give dates of birth, patient names and healthcare events consistent business meanings while preserving their source.",
+  ],
+  "DQ-001": [
+    "Are these records reliable enough to use?",
+    "Set invalid claims and patient records aside; retain usable records and flag missing or invalid optional contacts.",
+  ],
+  "DUP-001": [
+    "Was the same claim or medication event sent more than once?",
+    "Count identical repeated submissions once; investigate conflicting submissions without losing their source evidence.",
+  ],
+  "ID-001": [
+    "Is there a verified association for this patient across systems?",
+    "Link only verified identities with compatible dates of birth; keep unrelated source identifiers separate.",
+  ],
+  "ID-002": [
+    "Could Sarah Johnson and Sara Jonson be the same patient?",
+    "Compare seven patient attributes and show their contribution; a steward approves or rejects uncertain associations.",
+  ],
+  "SUR-001": [
+    "Which patient details should appear in the golden record?",
+    "Select valid, reliably updated values, using EHR \u2192 Claims \u2192 Member \u2192 Pharmacy when times tie or cannot be compared. Keep every distinct healthcare event.",
+  ],
+  "REF-001": [
+    "Can this membership, provider or claim detail be associated reliably?",
+    "Associate members with the correct payer, coverage and verified patient; avoid assumed associations.",
+  ],
+  "REF-002": [
+    "Was coverage recorded for the date of care?",
+    "Flag care outside recorded coverage for investigation; do not infer that the claim was denied.",
+  ],
+  "CLM-001": [
+    "What was billed, allowed and paid?",
+    "Use the supplied financial outcome; pending amounts remain unknown and are never treated as zero.",
+  ],
+  "CLM-002": [
+    "Do the billed services add up to the submitted claim?",
+    "Verify service charges against the claim total before making the claim available for reporting.",
+  ],
+  "CLM-003": [
+    "Should reporting include claims still awaiting a decision?",
+    "Include validated pending claims by default; preview finalized-only reporting without changing live results.",
+  ],
+  "ASOF-001": [
+    "Do these events belong in this reporting period?",
+    "Exclude future events from the reporting snapshot until its declared date includes them.",
+  ],
+  "PRV-001": [
+    "Can we provide useful insights without exposing patient identities?",
+    "Remove identifying details and provide approved age bands, months and demonstration tokens.",
+  ],
+  "GOLD-001": [
+    "Is each business view ready to share?",
+    "Release Member 360 and Claims 360 independently when their checks pass.",
+  ],
+  "MET-001": [
+    "How many members have a recorded diabetes diagnosis?",
+    "Count each member once for E10\u2013E14 diagnoses; distinguish member conditions from claim diagnoses.",
+  ],
+  "MET-002": [
+    "What are the total healthcare claim amounts?",
+    "Count billed, allowed and paid amounts once per claim, without multiplying them by the number of services.",
+  ],
+  "MET-003": [
+    "What share of decided claims were denied?",
+    "Divide denied claims by finalized claims; exclude pending claims from that denominator.",
+  ],
+  "MET-004": [
+    "Which members have multiple recorded medications?",
+    "Show a dispensing-based demonstration proxy, not a clinical conclusion that treatment switched.",
+  ],
+  "PUB-001": [
+    "Can we explain every accepted, excluded or reviewed record?",
+    "Account for all submissions and resolve identity reviews before sharing trusted patient records.",
+  ],
+  "RAG-001": [
+    "Can the agent explain its answer using approved evidence?",
+    "Retrieve the relevant business definition and calculate answers only from published business views.",
+  ],
+};
+const BUSINESS_OUTCOMES: Record<string, string> = {
+  "ING-001":
+    "Usable healthcare files are ready; failed files have an investigation reason.",
+  "CAN-001":
+    "A consistent patient and healthcare-event view with the original source preserved.",
+  "DQ-001":
+    "Reliable records can proceed; unusable records and optional contact warnings remain visible.",
+  "DUP-001":
+    "A repeated submission does not inflate patient activity or financial totals.",
+  "ID-001":
+    "Verified patient associations across systems with no assumed matches.",
+  "ID-002":
+    "A visible approve-or-reject decision for each uncertain patient association.",
+  "SUR-001":
+    "A patient golden record with an explanation for every selected detail.",
+  "REF-001":
+    "Members, coverage, providers and claim details are associated reliably.",
+  "REF-002":
+    "Potential coverage exceptions are visible without inventing a claim outcome.",
+  "CLM-001":
+    "Trustworthy billed, allowed and paid summaries with unknown amounts preserved.",
+  "CLM-002": "Reporting totals agree with the underlying billed services.",
+  "CLM-003":
+    "A clear distinction between pending activity and finalized claims.",
+  "ASOF-001": "An internally consistent reporting period.",
+  "PRV-001":
+    "Approved business insights with patient-identifying details excluded.",
+  "GOLD-001":
+    "Each business view is shared only when its own requirements pass.",
+  "MET-001": "A consistent diabetes member count.",
+  "MET-002": "Financial totals without repeated claim amounts.",
+  "MET-003": "A denial rate based only on claims with a finalized decision.",
+  "MET-004":
+    "An explained medication-activity indicator with its limitations visible.",
+  "PUB-001":
+    "Trusted patient records supported by complete accounting and resolved reviews.",
+  "RAG-001":
+    "Answers supported by approved definitions, calculated results and citations.",
+};
 export const RULES: RuleDefinition[] = [
   [
     "ING-001",
@@ -517,7 +722,7 @@ export const RULES: RuleDefinition[] = [
     "ID-002",
     "silver",
     "Simulated candidate model and stewardship",
-    "Name 40, DOB 40, phone 10, email 10. Score >=60 creates a review; >=85 recommends verification. DOB conflict always prevents automatic linking. Not a trained or calibrated model.",
+    "First name 15%, last name 15%, DOB 30%, phone 20%, address 10%, postal code 5%, gender 5%. Score >=60 creates a review; >=85 recommends verification. Missing attributes are unavailable evidence, not disagreements. DOB conflicts require review. Different identities never merge without approval; scores are simulated, not probabilities.",
     "Candidate person pairs",
     "Recommend; require an explicit different-ID decision",
     "blocking",
@@ -527,7 +732,7 @@ export const RULES: RuleDefinition[] = [
     "SUR-001",
     "silver",
     "Attribute survivorship and event retention",
-    "Prefer valid EHR → Claims → Pharmacy values; native record ID breaks ties. Preserve distinct transactions and source evidence.",
+    "Choose valid patient attributes. Use the newest reliable field update only when all competing values have comparable times. Otherwise, or on a time tie, prefer EHR → Claims → Member → Pharmacy; native record ID breaks same-source ties. Preserve each distinct claim and medication event.",
     "Approved identity clusters",
     "Select demographic fields; retain events",
     "blocking",
@@ -683,6 +888,9 @@ export const RULES: RuleDefinition[] = [
   action,
   severity: severity as RuleDefinition["severity"],
   handler,
+  businessQuestion: BUSINESS_CONTEXT[id][0],
+  businessRule: BUSINESS_CONTEXT[id][1],
+  businessOutcome: BUSINESS_OUTCOMES[id],
 }));
 export const CONTRACTS: ProductContract[] = [
   {
@@ -966,7 +1174,7 @@ export const KNOWLEDGE: KnowledgeEntry[] = [
   ...RULES.map((r) => ({
     id: r.id,
     title: r.label,
-    text: `${r.description} Inputs: ${r.inputs}. Action: ${r.action}. Publication severity: ${r.severity}.`,
+    text: `${r.businessQuestion} ${r.businessOutcome} ${r.description} Inputs: ${r.inputs}. Action: ${r.action}. Publication severity: ${r.severity}.`,
     concepts: ENTITIES.filter((e) => e.ruleIds.includes(r.id)).map((e) => e.id),
     ruleIds: [r.id],
     version: r.version,

@@ -11,7 +11,9 @@ import { Link, useNavigate } from "react-router-dom";
 import { useApp } from "../context/AppContext";
 import { canPublishSilver, SILVER_STEPS } from "../services/mockService";
 import StageIntro from "../components/StageIntro";
-import DataTable from "../components/DataTable";
+import MatchingEvidence, { sourceName } from "../components/MatchingEvidence";
+import SurvivorshipRules from "../components/SurvivorshipRules";
+import SurvivorshipEvidence from "../components/SurvivorshipEvidence";
 export default function SilverLayer() {
   const { state, busy, process, review, publishSilver, openInspector } =
     useApp();
@@ -29,8 +31,8 @@ export default function SilverLayer() {
     <>
       <StageIntro
         layer="silver"
-        title="Model once. Establish a trusted identity."
-        description="Standardize source records, resolve identities and retain the evidence behind every chosen value. The MDM golden record belongs here; payer membership remains a separate entity."
+        title="Build a trusted patient golden record."
+        description="Connect the patient’s care, claims and medication history. Explain uncertain identities and every selected patient detail; keep insurance membership distinct."
       />
       {!state.bronze && (
         <div className="notice">
@@ -45,8 +47,8 @@ export default function SilverLayer() {
           </h2>
           <p>
             {state.domain
-              ? `${result!.inputCount} clinical rows + ${state.domain.inputRows - result!.inputCount} reference rows inspected`
-              : "One run executes the five stages and constructs the canonical entity tables."}
+              ? `${result!.inputCount} clinical records + ${state.domain.inputRows - result!.inputCount} enrollment, coverage and supporting records inspected`
+              : "One run checks healthcare records, resolves patient identities and prepares the golden records for review."}
           </p>
         </div>
         <button
@@ -84,10 +86,10 @@ export default function SilverLayer() {
       {result && (
         <div className="grid g4 silvermetrics">
           {[
-            ["Clinical source rows", result.inputCount],
-            ["Quarantined rows", result.quarantine.length],
-            ["Duplicates removed", result.duplicateCount],
-            ["Retained clinical rows", result.retainedRows.length],
+            ["Clinical records received", result.inputCount],
+            ["Records requiring investigation", result.quarantine.length],
+            ["Repeated submissions excluded", result.duplicateCount],
+            ["Clinical records retained", result.retainedRows.length],
           ].map(([label, value]) => (
             <div className="card" key={label}>
               <span className="muted">{label}</span>
@@ -137,17 +139,7 @@ export default function SilverLayer() {
               </p>
               <details className="compact-details">
                 <summary>Compare the actual features and contributions</summary>
-                <DataTable
-                  rows={(item.model?.features || []).map((f) => ({
-                    Feature: f.field,
-                    Left: f.left,
-                    Right: f.right,
-                    Weight: f.weight,
-                    Contribution: f.contribution,
-                    Evidence: f.result,
-                  }))}
-                />
-                <DataTable rows={item.evidence.map((e) => ({ ...e }))} />
+                <MatchingEvidence review={item} result={result} />
               </details>
               {item.decision ? (
                 <div className="reviewdecision">
@@ -186,6 +178,7 @@ export default function SilverLayer() {
           ))
         )}
       </section>
+      <SurvivorshipRules />
       <section className="card golden-record" aria-label="Silver golden record">
         <div className="row">
           <div>
@@ -233,13 +226,14 @@ export default function SilverLayer() {
                     <b>{sarah[field] || "Not supplied"}</b>
                     <span>
                       {winner
-                        ? `${winner.source} value survives`
+                        ? `${sourceName(winner.source)} value survives`
                         : "No valid source value"}
                     </span>
                   </div>
                 );
               })}
             </div>
+            <SurvivorshipEvidence result={result!} patient={sarah} />
             <div className="golden-related">
               <span>
                 <b>{sarah.claims.length}</b> distinct claims retained
@@ -248,7 +242,7 @@ export default function SilverLayer() {
                 <b>{sarah.events.length}</b> medication events retained
               </span>
               <span>
-                <b>{sarah.sources.length}</b> contributing clinical feeds
+                <b>{sarah.sources.length}</b> contributing healthcare sources
               </span>
             </div>
             <p>
