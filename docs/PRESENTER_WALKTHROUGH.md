@@ -56,7 +56,7 @@ Optional detail: inspect product keys, contracts, allowlists, exact line/header 
 
 ## 6. Agent: knowledge retrieval and calculated facts
 
-Ask “What are submitted, allowed and paid amounts?” Expand **How this answer was produced**. Point out the concepts, retrieved passages and versions, aggregate tool, parameters and snapshot.
+Ask “What are submitted, allowed and paid amounts?” Open the three visible stages under **How this answer was produced**: **Ontology retrieved**, **Context fetched from RAG**, then **LLM synthesis & guardrails**. Point out concepts and their relationships, actual retrieved passages and versions, the aggregate tool, parameters, snapshot, and each passed or stopped check. Synthesis is explicitly simulated. Try an ambiguous or private-identity question to show the same trace explaining why a response was limited or stopped.
 
 Ask “How many members have active coverage?” and “What about diabetes?” Then ask “What was paid for members with diabetes?” This uses the member-condition path and a controlled member-token join, not an invented SQL query.
 

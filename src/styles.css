@@ -3058,3 +3058,194 @@ summary:focus-visible {
     gap: 10px;
   }
 }
+
+/* Per-question execution evidence: always visible stages, details on demand. */
+.answer-trace {
+  padding: 12px;
+  background: #f7faff;
+}
+.answer-trace h3 {
+  font-size: 12px;
+  margin: 0 0 7px;
+}
+.trace-evidence-note {
+  font-size: 10px;
+  color: #65748b;
+  line-height: 1.5;
+}
+.agent-trace-stages {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 9px;
+}
+.agent-trace-stage {
+  background: white;
+  border: 1px solid #dbe5f0;
+  border-radius: 9px;
+  overflow: hidden;
+}
+.agent-trace-stage > summary {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  padding: 11px 9px;
+  color: #29435f;
+  list-style: none;
+  cursor: pointer;
+}
+.agent-trace-stage > summary::-webkit-details-marker {
+  display: none;
+}
+.agent-trace-stage > summary::after {
+  content: "+";
+  font-weight: 700;
+  flex-shrink: 0;
+}
+.agent-trace-stage[open] > summary::after {
+  content: "−";
+}
+.trace-step-number {
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  color: #275ea8;
+  background: #e9f1ff;
+  font-size: 10px;
+}
+.trace-step-heading {
+  flex: 1;
+  min-width: 0;
+}
+.trace-step-heading b {
+  display: flex;
+  gap: 5px;
+  align-items: center;
+  font-size: 11px;
+  line-height: 1.5;
+}
+.trace-step-heading b svg {
+  flex-shrink: 0;
+}
+.trace-step-heading small {
+  display: block;
+  margin-top: 4px;
+  color: #6a7c92;
+  font-size: 10px;
+  font-weight: 400;
+  line-height: 1.5;
+}
+.trace-stage-status {
+  font-size: 9px;
+  color: #267054;
+  border-radius: 4px;
+  background: #eef8f2;
+  padding: 3px 4px;
+  white-space: nowrap;
+  font-weight: 600;
+}
+.stage-blocked .trace-stage-status,
+.stage-limited .trace-stage-status {
+  color: #8b5812;
+  background: #fff4df;
+}
+.stage-no-match .trace-stage-status {
+  color: #637187;
+  background: #f0f3f7;
+}
+.trace-stage-content {
+  padding: 0 12px 12px;
+  font-size: 11px;
+  overflow-wrap: anywhere;
+  border-top: 1px solid #e5edf5;
+}
+.trace-stage-content p {
+  line-height: 1.65;
+}
+.trace-concept {
+  padding: 9px 0;
+  border-top: 1px solid #e5edf5;
+}
+.trace-concept small,
+.trace-related li small {
+  display: block;
+  margin-top: 4px;
+  color: #61758c;
+}
+.trace-related {
+  margin: 12px 0;
+}
+.trace-related li {
+  padding: 6px 0;
+}
+.trace-empty {
+  padding: 10px;
+  background: #f4f6f9;
+  border-radius: 6px;
+}
+.trace-simulation {
+  margin-top: 12px;
+  padding: 10px;
+  background: #edf4ff;
+  border-left: 3px solid #7499d0;
+  border-radius: 5px;
+}
+.trace-simulation p {
+  margin-bottom: 0;
+}
+.trace-guardrails {
+  list-style: none;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+}
+.trace-guardrails > li {
+  border: 1px solid #e1e8f1;
+  padding: 10px;
+  border-radius: 6px;
+}
+.trace-guardrails > li > div {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.trace-guardrails b {
+  flex: 1;
+  min-width: 100px;
+}
+.trace-guardrails span {
+  font-size: 9px;
+  color: #58708a;
+}
+.trace-guardrails svg {
+  color: #338465;
+  flex-shrink: 0;
+}
+.trace-guardrails .guard-blocked svg,
+.trace-guardrails .guard-clarification svg {
+  color: #ae7d2c;
+}
+.trace-guardrails p {
+  margin-bottom: 0;
+  color: #5f7288;
+}
+.agent-trace-stage summary:focus-visible {
+  outline: 2px solid #4678ce;
+  outline-offset: -3px;
+}
+@media (max-width: 440px) {
+  .answer-trace {
+    padding: 9px;
+  }
+  .trace-stage-status {
+    max-width: 70px;
+  }
+  .trace-step-heading b {
+    font-size: 10px;
+  }
+}

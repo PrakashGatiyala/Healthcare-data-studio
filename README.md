@@ -92,6 +92,8 @@ The knowledge base is built from ontology concepts, rule definitions, product co
 
 The question service combines retrieved knowledge with typed aggregate product tools and **simulated deterministic answer composition**. It is a RAG demonstration, not live LLM generation. Answers cite knowledge-entry IDs and expose the query trace. Missing evidence or unsupported questions receive a clarification or insufficient-evidence response. Numerical tools require the relevant published product; cross-product questions require both. An explicit projection scope persists through supported follow-ups and cannot silently switch to a newer scenario.
 
+Every answer displays three independently expandable execution stages: **Ontology retrieved**, **Context fetched from RAG**, and **LLM synthesis & guardrails**. Inspect resolved concepts/synonyms and relationships, exact retrieved passages with sources/versions/ranking, then actual tool parameters, snapshot IDs and guardrail outcomes. Generation is explicitly simulated; no live LLM is called. Clarifications, unsupported questions, private-identity refusals and unavailable data show the same stages with honest no-match, stopped, limited or not-reached outcomes. No hidden model reasoning is presented.
+
 Example questions:
 
 - “Explain the Silver golden record.”

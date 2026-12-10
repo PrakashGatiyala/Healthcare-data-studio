@@ -182,7 +182,45 @@ export interface RetrievalHit {
   source: string;
   version: string;
 }
+export interface AgentGuardrail {
+  id:
+    | "aggregate-access"
+    | "supported-question"
+    | "publication"
+    | "projection"
+    | "availability"
+    | "grounding";
+  label: string;
+  status: "passed" | "blocked" | "clarification" | "not-required";
+  detail: string;
+}
+export interface AgentTraceStage {
+  id: "ontology" | "rag" | "synthesis";
+  label: string;
+  status: "completed" | "no-match" | "limited" | "blocked";
+  summary: string;
+}
 export interface AnswerTrace {
+  stages: AgentTraceStage[];
+  guardrails: AgentGuardrail[];
+  retrievalQuery: string;
+  ontologyVersion: string;
+  ontologyEntries: {
+    id: string;
+    label: string;
+    synonyms: string[];
+    description: string;
+    grain: string;
+    ruleIds: string[];
+    matchedDirectly: boolean;
+  }[];
+  relationships: ModelRelationship[];
+  synthesis: {
+    mode: "simulated";
+    outcome: string;
+    usedContext: boolean;
+    usedTool: boolean;
+  };
   concepts: string[];
   expandedConcepts: string[];
   retrieval: RetrievalHit[];

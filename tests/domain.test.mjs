@@ -586,3 +586,175 @@ test("short follow-ups retrieve measure evidence and unsupported filters are exp
   );
   assert.equal(unsupported.kind, "clarification");
 });
+
+test("every agent response records ontology, RAG context and synthesis with actual guardrail outcomes", async () => {
+  const guard = (answer, id) =>
+    answer.trace.guardrails.find((check) => check.id === id);
+  const queries = [
+    ["Explain member coverage", { products: null, impact: null }],
+    [
+      "How many members have active coverage?",
+      { products: published, impact: null },
+    ],
+    ["volcano astronomy weather", { products: published, impact: null }],
+    ["What is diabetes spend?", { products: published, impact: null }],
+    ["Show Sarah PAT-1001", { products: published, impact: null }],
+    ["How much was paid?", { products: null, impact: null }],
+    ["Why did the KPIs change?", { products: published, impact: null }],
+    ["How many members?", { products: bundle, impact: null }],
+  ];
+  const answers = [];
+  for (const [question, context] of queries) {
+    const answer = await agent.answerQuestion(question, context);
+    answers.push(answer);
+    assert.deepEqual(
+      answer.trace.stages.map((step) => step.id),
+      ["ontology", "rag", "synthesis"],
+      question,
+    );
+    assert.equal(answer.trace.guardrails.length, 6, question);
+    assert.equal(
+      new Set(answer.trace.guardrails.map((check) => check.id)).size,
+      6,
+      question,
+    );
+    assert.equal(answer.trace.synthesis.mode, "simulated", question);
+    assert.match(
+      answer.trace.synthesis.outcome,
+      /No live LLM was called/,
+      question,
+    );
+    assert.equal(
+      answer.trace.stages[1].status,
+      answer.trace.retrieval.length ? "completed" : "no-match",
+      question,
+    );
+    assert.ok(
+      answer.trace.guardrails.every((check) => check.detail && check.label),
+      question,
+    );
+  }
+  const [
+    knowledge,
+    calculated,
+    unknown,
+    ambiguous,
+    privateQuestion,
+    unpublished,
+    noPreview,
+  ] = answers;
+  assert.ok(
+    knowledge.trace.ontologyEntries.some(
+      (e) => e.id === "Member" && e.matchedDirectly,
+    ),
+  );
+  assert.ok(
+    knowledge.trace.relationships.some(
+      (edge) => edge.from === "Member" || edge.to === "Member",
+    ),
+  );
+  assert.equal(knowledge.trace.ontologyVersion, registry.VERSIONS.ontology);
+  const memberConcept = knowledge.trace.ontologyEntries.find(
+    (entry) => entry.id === "Member",
+  );
+  const definedMember = registry.ENTITIES.find(
+    (entry) => entry.id === "Member",
+  );
+  assert.equal(memberConcept.description, definedMember.description);
+  assert.deepEqual(memberConcept.ruleIds, definedMember.ruleIds);
+  assert.ok(
+    knowledge.trace.relationships.every(
+      (edge) =>
+        knowledge.trace.concepts.includes(edge.from) ||
+        knowledge.trace.concepts.includes(edge.to),
+    ),
+  );
+  assert.equal(knowledge.trace.synthesis.usedContext, true);
+  assert.equal(knowledge.trace.synthesis.usedTool, false);
+  assert.equal(guard(knowledge, "publication").status, "not-required");
+  assert.equal(guard(calculated, "publication").status, "passed");
+  assert.equal(guard(calculated, "availability").status, "passed");
+  assert.equal(calculated.trace.tool, "aggregate_member360");
+  assert.deepEqual(calculated.trace.productSnapshots, [published.id]);
+  assert.equal(unknown.trace.stages[0].status, "no-match");
+  assert.equal(unknown.trace.stages[1].status, "no-match");
+  assert.equal(unknown.trace.stages[2].status, "blocked");
+  assert.equal(guard(unknown, "grounding").status, "blocked");
+  assert.equal(guard(ambiguous, "supported-question").status, "clarification");
+  assert.equal(ambiguous.trace.tool, null);
+  assert.equal(guard(privateQuestion, "aggregate-access").status, "blocked");
+  assert.equal(guard(privateQuestion, "publication").status, "not-required");
+  assert.equal(privateQuestion.trace.tool, null);
+  assert.equal(guard(unpublished, "publication").status, "blocked");
+  assert.equal(unpublished.trace.stages[2].status, "limited");
+  assert.equal(unpublished.trace.tool, null);
+  assert.equal(guard(noPreview, "projection").status, "blocked");
+});
+
+test("agent traces preserve follow-up lookup, unavailable aggregates, cross-product gates and projected scope", async () => {
+  const context = { products: published, impact: null };
+  const active = await agent.answerQuestion(
+    "How many members have active coverage?",
+    context,
+  );
+  const again = await agent.answerQuestion("again", {
+    ...context,
+    previous: active,
+  });
+  assert.notEqual(again.trace.retrievalQuery, "again");
+  assert.ok(again.trace.retrieval.length);
+  assert.equal(again.trace.tool, "aggregate_member360");
+  const claimsOnly = {
+    ...published,
+    member360: { ...published.member360, published: false },
+  };
+  const crossProduct = await agent.answerQuestion(
+    "What was paid for members with diabetes?",
+    { products: claimsOnly, impact: null },
+  );
+  assert.equal(crossProduct.trace.tool, null);
+  assert.equal(
+    crossProduct.trace.guardrails.find((c) => c.id === "publication").status,
+    "blocked",
+  );
+  const unavailable = structuredClone(published);
+  unavailable.availableDatasets = unavailable.availableDatasets.filter(
+    (kind) => kind !== "pharmacy",
+  );
+  const missing = await agent.answerQuestion("Show therapy switch proxy", {
+    products: unavailable,
+    impact: null,
+  });
+  assert.equal(
+    missing.trace.guardrails.find((c) => c.id === "availability").status,
+    "blocked",
+  );
+  assert.equal(missing.trace.tool, "aggregate_member360");
+  assert.equal(missing.trace.stages[2].status, "limited");
+  const impact = aggregateImpact(
+    await impacts.previewProductImpact(files, silver, privacy, published, {
+      kind: "medication",
+    }),
+  );
+  const projected = await agent.answerQuestion(
+    "Show projected therapy switch proxy",
+    { products: published, impact },
+  );
+  assert.equal(projected.provenance, "projected");
+  assert.equal(projected.trace.tool, "read_projected_aggregates");
+  assert.deepEqual(projected.trace.productSnapshots, [impact.id]);
+  assert.equal(
+    projected.trace.guardrails.find((c) => c.id === "projection").status,
+    "passed",
+  );
+  const stale = await agent.answerQuestion("again", {
+    products: published,
+    impact: { ...impact, id: "different-preview" },
+    previous: projected,
+  });
+  assert.equal(
+    stale.trace.guardrails.find((c) => c.id === "projection").status,
+    "blocked",
+  );
+  assert.equal(stale.trace.tool, null);
+});

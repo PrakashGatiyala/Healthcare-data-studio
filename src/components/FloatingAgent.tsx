@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { Link } from "react-router-dom";
 import { useApp } from "../context/AppContext";
+import AgentAnswerTrace from "./AgentAnswerTrace";
 import DataTable from "./DataTable";
 
 export default function FloatingAgent() {
@@ -72,7 +73,7 @@ export default function FloatingAgent() {
       if (modal && event.key === "Tab") {
         const controls = Array.from(
           panel.current?.querySelectorAll<HTMLElement>(
-            'button:not(:disabled), a[href], textarea:not(:disabled), [tabindex="0"]',
+            'button:not(:disabled), a[href], textarea:not(:disabled), summary, [tabindex="0"]',
           ) || [],
         ).filter((item) => item.getClientRects().length);
         const first = controls[0],
@@ -288,50 +289,7 @@ export default function FloatingAgent() {
                     />
                   )}
                   {message.answer.trace && (
-                    <details className="answer-trace">
-                      <summary>How this answer was produced</summary>
-                      <p>
-                        <b>Generation:</b> {message.answer.trace.generation}
-                      </p>
-                      <p>
-                        <b>Concepts:</b>{" "}
-                        {message.answer.trace.concepts.join(", ") ||
-                          "Lexical knowledge lookup"}
-                      </p>
-                      <p>
-                        <b>Related concepts:</b>{" "}
-                        {message.answer.trace.expandedConcepts.join(", ") ||
-                          "None"}
-                      </p>
-                      <p>
-                        <b>Tool:</b>{" "}
-                        {message.answer.trace.tool || "No numeric tool used"}
-                      </p>
-                      <pre>
-                        {JSON.stringify(
-                          message.answer.trace.parameters,
-                          null,
-                          2,
-                        )}
-                      </pre>
-                      <p>
-                        <b>Product snapshots:</b>{" "}
-                        {message.answer.trace.productSnapshots.join(", ") ||
-                          "Knowledge only"}
-                      </p>
-                      {message.answer.trace.retrieval.map((hit) => (
-                        <div className="retrieval-hit" key={hit.id}>
-                          <b>
-                            {hit.id} · {hit.title}
-                          </b>
-                          <small>
-                            {hit.version} · rank {hit.score}
-                          </small>
-                          <p>{hit.text}</p>
-                          <small>{hit.source}</small>
-                        </div>
-                      ))}
-                    </details>
+                    <AgentAnswerTrace trace={message.answer.trace} />
                   )}
                   {!!message.answer.trace?.retrieval.length && (
                     <div className="answer-citations">
@@ -358,8 +316,8 @@ export default function FloatingAgent() {
               <>
                 <div className="bubble">{pending}</div>
                 <div className="answer loading" role="status">
-                  <LoaderCircle size={17} className="spin" /> Preparing local
-                  answer…
+                  <LoaderCircle size={17} className="spin" /> Retrieving
+                  concepts and context, then checking the response…
                 </div>
               </>
             )}

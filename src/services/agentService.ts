@@ -1,6 +1,7 @@
 import type { AnalyticsResult, DataRow } from "../types";
 import type {
   AnswerTrace,
+  AgentGuardrail,
   ClaimRecord,
   MemberRecord,
   ProductBundle,
@@ -14,6 +15,7 @@ import {
   KNOWLEDGE,
   RELATIONSHIPS,
   MEASURES,
+  VERSIONS,
 } from "../model/registry";
 export const METRICS = MEASURES;
 const round = (v: number) => Math.round(v * 100) / 100;
@@ -251,6 +253,18 @@ export async function answerQuestion(
   await new Promise((resolve) => setTimeout(resolve, 180));
   const retrieval = retrieveKnowledge(question);
   const trace: AnswerTrace = {
+    stages: [],
+    guardrails: [],
+    retrievalQuery: question,
+    ontologyVersion: VERSIONS.ontology,
+    ontologyEntries: [],
+    relationships: [],
+    synthesis: {
+      mode: "simulated",
+      outcome: "",
+      usedContext: false,
+      usedTool: false,
+    },
     concepts: retrieval.concepts,
     expandedConcepts: retrieval.expandedConcepts,
     retrieval: retrieval.hits,
@@ -265,47 +279,210 @@ export async function answerQuestion(
     ],
     generation: "Simulated · deterministic evidence composition",
   };
+  const guards = new Map<AgentGuardrail["id"], AgentGuardrail>();
+  const guard = (
+    id: AgentGuardrail["id"],
+    label: string,
+    status: AgentGuardrail["status"],
+    detail: string,
+  ) => guards.set(id, { id, label, status, detail });
+  guard(
+    "aggregate-access",
+    "Aggregate-only patient access",
+    "passed",
+    "The question did not trigger the local individual-identity restriction. Patient records and private token mappings are excluded from agent inputs.",
+  );
+  guard(
+    "publication",
+    "Published business views",
+    "not-required",
+    "No patient-data calculation was requested or reached; no product rows were read.",
+  );
+  guard(
+    "projection",
+    "Published / projected separation",
+    "not-required",
+    "No projected calculation was requested or reached.",
+  );
+  guard(
+    "availability",
+    "Available evidence and denominators",
+    "not-required",
+    "No numeric calculation was reached.",
+  );
   const result = (
     text: string,
     kind: AnalyticsResult["kind"] = "explanation",
     extra: Partial<AnalyticsResult> = {},
-  ): AnalyticsResult => ({
-    text,
-    kind,
-    provenance: "workflow",
-    lineage: "overview",
-    trace,
-    ...extra,
-  });
+  ): AnalyticsResult => {
+    const hits = trace.retrieval.length;
+    guard(
+      "grounding",
+      "Retrieved knowledge",
+      hits ? "passed" : "blocked",
+      hits
+        ? `${hits} actual local knowledge entries retrieved. No external search or patient records are included in retrieved context.`
+        : "No relevant knowledge entries were retrieved. The response is limited to a refusal or clarification; no unsupported facts are generated.",
+    );
+    guard(
+      "supported-question",
+      "Supported question and scope",
+      kind === "clarification"
+        ? "clarification"
+        : kind === "unsupported"
+          ? "blocked"
+          : kind === "blocked"
+            ? "not-required"
+            : "passed",
+      kind === "clarification" || kind === "unsupported"
+        ? text
+        : kind === "blocked"
+          ? "Stopped by the aggregate-access check before question-specific calculations."
+          : "Handled using a supported workflow explanation or permitted aggregate calculation.",
+    );
+    trace.guardrails = [
+      "aggregate-access",
+      "supported-question",
+      "grounding",
+      "publication",
+      "projection",
+      "availability",
+    ].map((id) => guards.get(id as AgentGuardrail["id"])!);
+    const ids = new Set([...trace.concepts, ...trace.expandedConcepts]);
+    trace.ontologyEntries = ENTITIES.filter((e) => ids.has(e.id)).map((e) => ({
+      id: e.id,
+      label: e.label,
+      synonyms: [...e.synonyms],
+      description: e.description,
+      grain: e.grain,
+      ruleIds: [...e.ruleIds],
+      matchedDirectly: trace.concepts.includes(e.id),
+    }));
+    trace.relationships = RELATIONSHIPS.filter(
+      (edge) =>
+        trace.concepts.includes(edge.from) || trace.concepts.includes(edge.to),
+    ).map((edge) => ({ ...edge }));
+    const limited =
+      kind === "clarification" ||
+      trace.guardrails.some((g) => g.status === "blocked");
+    const blocked = kind === "blocked" || kind === "unsupported";
+    trace.synthesis = {
+      mode: "simulated",
+      usedContext:
+        !blocked &&
+        kind === "explanation" &&
+        extra.intent === "workflow" &&
+        hits > 0,
+      usedTool: !!trace.tool,
+      outcome: blocked
+        ? "The local response policy returned a refusal. No live LLM was called."
+        : limited
+          ? "The local response policy returned a clarification or availability explanation. No live LLM was called."
+          : trace.tool
+            ? "A deterministic response template combined calculated aggregates with the selected measure definition. No live LLM was called."
+            : "A deterministic response template summarized the retrieved knowledge. No live LLM was called.",
+    };
+    trace.stages = [
+      {
+        id: "ontology",
+        label: "Ontology retrieved",
+        status: trace.concepts.length ? "completed" : "no-match",
+        summary: trace.concepts.length
+          ? `${trace.concepts.length} concepts resolved; ${trace.expandedConcepts.length} related concepts retrieved.`
+          : "No ontology concept matched; keyword knowledge retrieval was still attempted.",
+      },
+      {
+        id: "rag",
+        label: "Context fetched from RAG",
+        status: hits ? "completed" : "no-match",
+        summary: hits
+          ? `${hits} ranked knowledge entries retrieved from the local knowledge base.`
+          : "No relevant context found in the local knowledge base.",
+      },
+      {
+        id: "synthesis",
+        label: "LLM synthesis & guardrails",
+        status: blocked ? "blocked" : limited ? "limited" : "completed",
+        summary: blocked
+          ? "Policy response only · simulated synthesis."
+          : limited
+            ? "Clarification or availability response · simulated synthesis."
+            : "Evidence-based response · simulated synthesis; no live LLM.",
+      },
+    ];
+    trace.steps = trace.stages.map((stage) => stage.label);
+    return {
+      text,
+      kind,
+      provenance: "workflow",
+      lineage: "overview",
+      trace,
+      ...extra,
+    };
+  };
   if (
     /\b(PAT-\d+|MEM-\d+|Sarah|Sara|names?|email|phone|address|individual|raw|tokens?)\b/i.test(
       question,
     )
-  )
+  ) {
+    guard(
+      "aggregate-access",
+      "Aggregate-only patient access",
+      "blocked",
+      "The question requested individual identity details or private source fields. Stopped before accessing patient-data tools.",
+    );
     return result(
       "This agent exposes aggregate product analytics and model/rule explanations. Individual identities, original records and private token mappings stay in the internal inspectors.",
       "blocked",
     );
+  }
   const whyImpact =
     /\b(impact|changed?|difference|delta|what.if)\b/i.test(question) ||
     (/why|again/i.test(question) && context.previous?.intent === "impact");
   if (whyImpact) {
-    if (!context.impact)
+    if (!context.impact) {
+      guard(
+        "projection",
+        "Published / projected separation",
+        "blocked",
+        "No selected impact preview exists; no projected values were calculated.",
+      );
       return result(
         "Run a what-if scenario in Lineage first; no selected impact evidence is available.",
         "clarification",
         { intent: "impact" },
       );
+    }
     if (
       context.previous?.provenance === "projected" &&
       context.previous.scenarioId !== context.impact.id &&
       /why|that|it/i.test(question) &&
       !/selected|current|new/.test(question)
-    )
+    ) {
+      guard(
+        "projection",
+        "Published / projected separation",
+        "blocked",
+        "The earlier scenario differs from the selected preview; an ambiguous follow-up cannot reuse it.",
+      );
       return result(
         "The earlier projection is no longer selected. Ask about the selected impact explicitly or rerun the earlier scenario.",
         "clarification",
       );
+    }
+    guard(
+      "projection",
+      "Published / projected separation",
+      "passed",
+      "Using the selected aggregate impact preview; published business views are unchanged.",
+    );
+    guard(
+      "availability",
+      "Available evidence and denominators",
+      context.impact.blocked.length ? "blocked" : "passed",
+      context.impact.blocked.join(" ") ||
+        "The impact preview contains calculated aggregate comparisons; unavailable measures remain unavailable.",
+    );
     trace.tool = "compare_product_snapshots";
     trace.parameters = { scenario: context.impact.title };
     trace.productSnapshots = [context.products?.id || ""];
@@ -423,6 +600,7 @@ export async function answerQuestion(
   if (!trace.retrieval.length && context.previous?.intent) {
     const resolved = METRICS.find((item) => item.id === metric)!;
     const evidence = retrieveKnowledge(`${resolved.label} ${resolved.formula}`);
+    trace.retrievalQuery = `${resolved.label} ${resolved.formula}`;
     trace.retrieval = evidence.hits;
     trace.concepts = evidence.concepts;
     trace.expandedConcepts = evidence.expandedConcepts;
@@ -461,11 +639,26 @@ export async function answerQuestion(
     (!context.impact ||
       (!/projected|preview|scenario/.test(question) &&
         context.previous?.scenarioId !== context.impact.id))
-  )
+  ) {
+    guard(
+      "projection",
+      "Published / projected separation",
+      "blocked",
+      "The requested projection is missing or differs from the prior supported scenario.",
+    );
     return result(
       "That projection is no longer selected. Run a preview or ask explicitly about published products.",
       "clarification",
     );
+  }
+  guard(
+    "projection",
+    "Published / projected separation",
+    "passed",
+    projected
+      ? "Calculations use the selected what-if preview; published business views remain unchanged."
+      : "Published scope selected; projected values will not be substituted.",
+  );
   const products = context.products;
   const required = METRICS.find((m) => m.id === metric)!.product;
   if (
@@ -474,16 +667,69 @@ export async function answerQuestion(
       (required === "silver"
         ? !products.member360.published && !products.claims360.published
         : !products[required].published))
-  )
+  ) {
+    guard(
+      "publication",
+      "Published business views",
+      "blocked",
+      "The required business view has not been published. No product aggregate was calculated.",
+    );
     return result(
       `Publish ${required === "claims360" ? "Claims 360" : required === "member360" ? "Member 360" : "a Gold product"} before calculating this metric. Workflow and ontology knowledge are available now.`,
       "explanation",
       { intent },
     );
+  }
+  const crossProduct =
+    !projected &&
+    /diabet/i.test(question) &&
+    /paid|spend|amount/i.test(question);
+  if (
+    crossProduct &&
+    (!products?.member360.published || !products.claims360.published)
+  ) {
+    guard(
+      "publication",
+      "Published business views",
+      "blocked",
+      "Both Member 360 and Claims 360 must be published for a cross-product cohort calculation. No product aggregate was calculated.",
+    );
+    return result(
+      "Publish both Member 360 and Claims 360 to use this cross-product join.",
+      "explanation",
+    );
+  }
+  guard(
+    "publication",
+    "Published business views",
+    "passed",
+    projected
+      ? "The selected preview was derived from published baseline products; only aggregate preview evidence is used."
+      : crossProduct
+        ? "Both Member 360 and Claims 360 are published for the controlled cohort calculation."
+        : `The required ${required} business view is published.`,
+  );
+  trace.tool = projected
+    ? "read_projected_aggregates"
+    : `aggregate_${required}`;
+  trace.parameters = {
+    metric,
+    asOf: products?.asOf || "",
+    scope: projected ? "projected" : "published",
+  };
+  trace.productSnapshots = [projected ? context.impact!.id : products!.id];
   const snapshot = projected
     ? context.impact!.projected
     : calculateProductMetrics(products);
   const value = snapshot.values[metric];
+  guard(
+    "availability",
+    "Available evidence and denominators",
+    value === null ? "blocked" : "passed",
+    value === null
+      ? "The aggregate lookup returned an unavailable value; missing sources or denominators are not reported as zero."
+      : "The requested aggregate has the required source and denominator.",
+  );
   if (value === null)
     return result(
       "The selected product snapshot does not have the required source or denominator. This value is unavailable, not zero.",
@@ -494,13 +740,6 @@ export async function answerQuestion(
         scenarioId: projected ? context.impact!.id : undefined,
       },
     );
-  trace.tool = `aggregate_${required}`;
-  trace.parameters = {
-    metric,
-    asOf: products?.asOf || "",
-    scope: projected ? "projected" : "published",
-  };
-  trace.productSnapshots = [projected ? context.impact!.id : products!.id];
   let displayValue: number | null = value;
   let text = `${METRICS.find((m) => m.id === metric)!.label}: ${formatMetric(metric, value)}. ${METRICS.find((m) => m.id === metric)!.formula}.`;
   let rows: DataRow[] | undefined;
@@ -512,11 +751,6 @@ export async function answerQuestion(
     text = `${formatMetric("claims", snapshot.values.claims)} claim headers and ${formatMetric("lines", snapshot.values.lines)} claim lines. These are separate grains; header amounts are never repeated through the line join.`;
   if (!projected && products) {
     if (/diabet/i.test(question) && /paid|spend|amount/i.test(question)) {
-      if (!products.member360.published || !products.claims360.published)
-        return result(
-          "Publish both Member 360 and Claims 360 to use this cross-product join.",
-          "explanation",
-        );
       const memberTokens = new Set(
         (products.member360.rows as MemberRecord[])
           .filter((row) => row.diagnoses.some((code) => /^E1[0-4]/.test(code)))
@@ -535,6 +769,14 @@ export async function answerQuestion(
       text = known.length
         ? `Known paid amount: ${formatMetric("paid", round(known.reduce((sum, row) => sum + row.paid_amount!, 0)))} across ${selected.length} claims. ${selected.length - known.length} outcomes remain unknown. Cohort path: ${/members?/.test(question) ? "member condition → member_token → claim header" : "claim diagnosis → claim header"}.`
         : "No known payment outcomes exist for this cohort.";
+      guard(
+        "availability",
+        "Available evidence and denominators",
+        displayValue === null ? "blocked" : "passed",
+        displayValue === null
+          ? "The selected cohort has no known payment outcomes; an unavailable value is not reported as zero."
+          : "The selected cohort has known payment outcomes; pending payments remain unknown.",
+      );
       trace.parameters = {
         ...trace.parameters,
         cohort: /members?/.test(question)
