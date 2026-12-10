@@ -50,7 +50,7 @@ Build candidates. Show Member 360 and Claims 360. Member 360 has eight member ro
 
 Show the default money results: $1,095 submitted, $610 known allowed, $520 known paid. Two outcomes remain pending; unknown is not zero. The denial rate is one denied claim among six finalized outcomes (16.7%), not one among all eight submissions. A coverage-date exception is a warning, not an adjudication decision made by this application.
 
-Publish each product independently. If useful, publish Claims first and ask a member question to demonstrate the dependency gate before publishing Member 360.
+For the main walkthrough, use **Publish Member 360 & Claims 360** to publish both together after reviewing their checks. For an optional dependency demonstration, publish Claims individually first and ask a member question; then use the combined action to complete publication of both. If either product has blocking checks, resolve them before using the combined action.
 
 Optional detail: inspect product keys, contracts, allowlists, exact line/header reconciliation, privacy field transformations and Sarah’s actual domain-product example. Token mappings and source identities stay in internal evidence; an agent receives only published allowlisted rows and safe metadata.
 

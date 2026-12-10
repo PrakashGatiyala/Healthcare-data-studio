@@ -859,3 +859,69 @@ test("independent publication requests the missing product and published data re
   );
   assert.equal(active.metrics[0].value, "7");
 });
+
+test("combined publication publishes both products in one update and rejects either blocking product without partial publication", async () => {
+  const before = structuredClone(bundle);
+  assert.equal(domain.canPublishBothProducts(null), false);
+  assert.equal(domain.canPublishBothProducts(bundle), true);
+  const together = domain.publishBothProducts(bundle);
+  assert.equal(together.member360.published, true);
+  assert.equal(together.claims360.published, true);
+  assert.equal(together.id, bundle.id);
+  assert.deepEqual(bundle, before);
+  for (const id of ["member360", "claims360"]) {
+    const invalid = structuredClone(bundle);
+    invalid[id].checks.push({
+      id: "forced-block",
+      label: "Required business check",
+      checked: 1,
+      issues: 1,
+      blocking: true,
+      passed: false,
+      detail: "Blocking condition",
+    });
+    const snapshot = structuredClone(invalid);
+    assert.equal(domain.canPublishBothProducts(invalid), false);
+    assert.throws(
+      () => domain.publishBothProducts(invalid),
+      /both pass validation/,
+    );
+    assert.deepEqual(invalid, snapshot);
+    assert.equal(invalid.member360.published, false);
+    assert.equal(invalid.claims360.published, false);
+  }
+  const edited = structuredClone(bundle);
+  edited.claims360.rows[0].paid_amount = 999999;
+  assert.equal(domain.canPublishBothProducts(edited), false);
+  assert.throws(
+    () => domain.publishBothProducts(edited),
+    /both pass validation/,
+  );
+  const noLines = await build(
+    files.filter((f) => f.name !== "claim_lines.csv"),
+  );
+  assert.equal(domain.canPublishProduct(noLines.bundle, "member360"), true);
+  assert.equal(domain.canPublishBothProducts(noLines.bundle), false);
+  assert.throws(
+    () => domain.publishBothProducts(noLines.bundle),
+    /both pass validation/,
+  );
+  const partial = domain.publishProduct(bundle, "claims360");
+  const completed = domain.publishBothProducts(partial);
+  assert.equal(partial.member360.published, false);
+  assert.equal(partial.claims360.published, true);
+  assert.equal(completed.member360.published, true);
+  assert.equal(completed.claims360.published, true);
+  assert.equal(completed.claims360.rows, partial.claims360.rows);
+  const safe = agent.productSnapshotForAgent(together);
+  const active = await agent.answerQuestion(
+    "How many members have active coverage?",
+    { products: safe, impact: null },
+  );
+  const paid = await agent.answerQuestion("How much was paid?", {
+    products: safe,
+    impact: null,
+  });
+  assert.equal(active.metrics[0].value, "7");
+  assert.equal(paid.metrics[0].value, "$520.00");
+});

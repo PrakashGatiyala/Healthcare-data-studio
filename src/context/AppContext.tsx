@@ -16,7 +16,7 @@ import {
   buildDomainSilver,
   buildProducts,
   publishProduct,
-  canPublishProduct,
+  publishBothProducts,
 } from "../services/domainService";
 import {
   answerQuestion,
@@ -376,21 +376,18 @@ function useAppState() {
         },
         "Data product published. Its governed aggregate tools are now available to the agent.",
       ),
-    publishGold: () =>
+    publishBothDataProducts: () =>
       execute(
-        "Publishing ready products",
+        "Publishing Member 360 and Claims 360",
         async () => {
           if (!state.silver || !state.products)
-            throw new Error("Build product candidates first.");
-          let products = state.products;
-          for (const id of ["member360", "claims360"] as const)
-            if (canPublishProduct(products, id))
-              products = publishProduct(products, id);
-          if (!products.member360.published && !products.claims360.published)
-            throw new Error("No product passes publication checks.");
+            throw new Error(
+              "Build product candidates from published Silver first.",
+            );
+          const products = publishBothProducts(state.products);
           return { products, gold: true, productImpact: null, chat: [] };
         },
-        "Ready Gold products published.",
+        "Member 360 and Claims 360 published together. Both are now available to the analytics agent.",
       ),
     openInspector: (
       layer: Layer,

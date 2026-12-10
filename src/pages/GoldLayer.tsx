@@ -4,7 +4,10 @@ import { Link } from "react-router-dom";
 import { useApp } from "../context/AppContext";
 import type { ProductId } from "../domain";
 import { CONTRACTS } from "../model/registry";
-import { canPublishProduct } from "../services/domainService";
+import {
+  canPublishProduct,
+  canPublishBothProducts,
+} from "../services/domainService";
 import {
   calculateProductMetrics,
   formatMetric,
@@ -17,7 +20,7 @@ export default function GoldLayer() {
     busy,
     buildGoldProducts,
     publishDataProduct,
-    publishGold,
+    publishBothDataProducts,
     setPrivacyOptions,
     openInspector,
     openAgent,
@@ -29,6 +32,16 @@ export default function GoldLayer() {
   const checks = candidate?.checks || [];
   const blocked = checks.filter((c) => c.blocking && !c.passed);
   const warnings = checks.filter((c) => !c.blocking && !c.passed);
+  const bothPublished =
+    !!state.products?.member360.published &&
+    !!state.products?.claims360.published;
+  const bothReady = canPublishBothProducts(state.products);
+  const blockedProducts = state.products
+    ? CONTRACTS.filter((c) => !canPublishProduct(state.products, c.id)).map(
+        (c) => c.name,
+      )
+    : [];
+
   return (
     <>
       <StageIntro
@@ -61,20 +74,6 @@ export default function GoldLayer() {
           >
             <Sparkles size={16} /> Build Gold products
           </button>
-          {state.products && (
-            <button
-              className="btn secondary"
-              disabled={
-                !!busy ||
-                (state.products.member360.published &&
-                  state.products.claims360.published) ||
-                !CONTRACTS.some((c) => canPublishProduct(state.products, c.id))
-              }
-              onClick={() => void publishGold()}
-            >
-              Publish ready products
-            </button>
-          )}
         </div>
       </section>
       <details className="card privacy-options">
@@ -160,6 +159,51 @@ export default function GoldLayer() {
           );
         })}
       </div>
+      <section
+        className="card publication-control combined-publication"
+        aria-label="Publish both domain products"
+      >
+        <div>
+          <h2>
+            <ShieldCheck size={19} /> Publish both domain products
+          </h2>
+          <p>
+            {bothPublished
+              ? "Member 360 and Claims 360 are published and available to the analytics agent."
+              : !state.products
+                ? "Build Gold products, then publish Member 360 and Claims 360 together in one action."
+                : bothReady
+                  ? "Both products pass their publication checks. Publish them together to unlock member and claims questions."
+                  : `Resolve the blocking checks for ${blockedProducts.join(" and ")} before publishing both products together. You can still publish a valid product individually below.`}
+          </p>
+          <div className="combined-product-statuses">
+            {CONTRACTS.map((c) => (
+              <span
+                key={c.id}
+                className={`pill ${state.products?.[c.id].published || (state.products && canPublishProduct(state.products, c.id)) ? "ok" : state.products ? "warn" : ""}`}
+              >
+                {c.name} ·{" "}
+                {state.products?.[c.id].published
+                  ? "Published"
+                  : !state.products
+                    ? "Not built"
+                    : canPublishProduct(state.products, c.id)
+                      ? "Ready"
+                      : "Blocked"}
+              </span>
+            ))}
+          </div>
+        </div>
+        <button
+          className="btn"
+          disabled={!!busy || !state.silver || !bothReady || bothPublished}
+          onClick={() => void publishBothDataProducts()}
+        >
+          {bothPublished
+            ? "Both products published"
+            : "Publish Member 360 & Claims 360"}
+        </button>
+      </section>
       <section
         className="card product-workspace"
         aria-label={`${contract.name} workspace`}

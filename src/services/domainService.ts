@@ -1044,3 +1044,18 @@ export function publishProduct(
     },
   };
 }
+
+/** Validate both candidates before returning a single combined publication update. */
+export function canPublishBothProducts(bundle: ProductBundle | null): boolean {
+  return (
+    canPublishProduct(bundle, "member360") &&
+    canPublishProduct(bundle, "claims360")
+  );
+}
+export function publishBothProducts(bundle: ProductBundle): ProductBundle {
+  if (!canPublishBothProducts(bundle))
+    throw new Error(
+      "Member 360 and Claims 360 must both pass validation before publishing together. Resolve the blocking checks, or publish a valid product individually.",
+    );
+  return publishProduct(publishProduct(bundle, "member360"), "claims360");
+}
