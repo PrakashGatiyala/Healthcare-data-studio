@@ -232,19 +232,30 @@ export default function FloatingAgent() {
                 </div>
                 <div className="answer">
                   <span
-                    className={`pill ${message.answer.provenance === "projected" ? "warn" : ""}`}
+                    className={`pill ${message.answer.provenance === "projected" || message.answer.publicationRequired ? "warn" : ""}`}
                   >
-                    {message.answer.provenance === "projected"
-                      ? "What-if projection"
-                      : message.answer.provenance === "published"
-                        ? "Calculated · Published Gold"
-                        : message.answer.kind === "clarification"
-                          ? "Clarification needed"
-                          : message.answer.kind === "blocked"
-                            ? "Aggregate access only"
-                            : "Local workflow help"}
+                    {message.answer.publicationRequired
+                      ? "Publication required"
+                      : message.answer.provenance === "projected"
+                        ? "What-if projection"
+                        : message.answer.provenance === "published"
+                          ? "Calculated · Published Gold"
+                          : message.answer.kind === "clarification"
+                            ? "Clarification needed"
+                            : message.answer.kind === "blocked"
+                              ? "Aggregate access only"
+                              : "Local workflow help"}
                   </span>
                   <p>{message.answer.text}</p>
+                  {message.answer.publicationRequired && (
+                    <Link
+                      className="textbtn publication-link"
+                      to="/gold"
+                      onClick={() => setAgentMode("closed")}
+                    >
+                      Go to Gold data products →
+                    </Link>
+                  )}
                   {message.answer.metrics && (
                     <div className="agent-metrics">
                       {message.answer.metrics.map((metric) => (

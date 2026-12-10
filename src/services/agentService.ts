@@ -7,6 +7,7 @@ import type {
   ProductBundle,
   ProductImpact,
   ProductMetric,
+  ProductId,
   ProductMetrics,
   RetrievalHit,
 } from "../domain";
@@ -245,6 +246,56 @@ export interface QuestionContext {
     "intent" | "provenance" | "scenarioId" | "productMetric"
   >;
 }
+// Resolve data dependencies before a definition or unsupported-filter response can mask
+// an unpublished product. The same resolver drives the eventual metric calculation.
+function questionMetric(
+  question: string,
+): { intent: AnalyticsResult["intent"]; metric: ProductMetric } | null {
+  if (/denial|denied/.test(question))
+    return { intent: "practice", metric: "denialRate" };
+  if (/paid|payment|allowed|submitted|spend|financial|amount/.test(question))
+    return {
+      intent: "practice",
+      metric: /submitted/.test(question)
+        ? "submitted"
+        : /allowed/.test(question)
+          ? "allowed"
+          : "paid",
+    };
+  if (/claim|line item/.test(question))
+    return {
+      intent: "practice",
+      metric: /line/.test(question) ? "lines" : "claims",
+    };
+  if (/diabet|diagnos|cohort|condition/.test(question))
+    return {
+      intent: /diabet/.test(question) ? "diabetes" : "cohort",
+      metric: "diabetes",
+    };
+  if (/medication|drug|pharmacy|switch/.test(question))
+    return {
+      intent: "medication",
+      metric: /switch/.test(question)
+        ? "switchRate"
+        : /multiple/.test(question)
+          ? "multiple"
+          : /event/.test(question)
+            ? "medicationEvents"
+            : "medicated",
+    };
+  if (/practice|provider/.test(question))
+    return { intent: "practice", metric: "practices" };
+  if (/source|feed/.test(question))
+    return { intent: "source", metric: "sources" };
+  if (/coverage|active|eligibility/.test(question))
+    return { intent: "overview", metric: "active" };
+  if (/member|patient|person|overview|summary|count/.test(question))
+    return {
+      intent: "overview",
+      metric: /person|golden/.test(question) ? "persons" : "members",
+    };
+  return null;
+}
 export async function answerQuestion(
   question: string,
   context: QuestionContext,
@@ -436,10 +487,86 @@ export async function answerQuestion(
       "blocked",
     );
   }
+  const needPublication = (
+    products: ProductId[],
+    mode: "all" | "any" = "all",
+    intent?: AnalyticsResult["intent"],
+  ) => {
+    const published = (id: ProductId) => !!context.products?.[id].published;
+    const missing =
+      mode === "any"
+        ? products.every((id) => !published(id))
+          ? products
+          : []
+        : products.filter((id) => !published(id));
+    if (!missing.length) return null;
+    const names = missing.map((id) =>
+      id === "member360" ? "Member 360" : "Claims 360",
+    );
+    guard(
+      "publication",
+      "Published business views",
+      "blocked",
+      "The required business view has not been published. No product aggregate was calculated.",
+    );
+    return result(
+      `Publish ${names.join(mode === "any" ? " or " : " and ")} in Gold → Data products before I can answer this data question.`,
+      "explanation",
+      { intent, publicationRequired: { products: missing, mode } },
+    );
+  };
+  const resolvedMetric = questionMetric(question);
+  const workflow =
+    /\b(explain|how (does|do|are|is)|architecture|ontology|schema|business rule|survivorship|deduplication|matching|golden record|privacy|medallion|production|calculated|defined)\b/i.test(
+      question,
+    );
+  const dataRequest =
+    !!resolvedMetric &&
+    /\b(how many|how much|number of|total|counts?|results?|breakdown|our|actual|current|published|latest)\b/.test(
+      question,
+    );
+  const workflowOnly = workflow && !dataRequest;
+  const metricHint =
+    resolvedMetric?.metric ||
+    (context.previous?.productMetric as ProductMetric | undefined);
+  if (!workflowOnly && metricHint) {
+    const dependency = METRICS.find((m) => m.id === metricHint)?.product;
+    const crossProduct =
+      /diabet/.test(question) && /paid|spend|amount/.test(question);
+    const required: ProductId[] = crossProduct
+      ? ["member360", "claims360"]
+      : dependency === "silver"
+        ? ["member360", "claims360"]
+        : dependency
+          ? [dependency]
+          : [];
+    if (required.length) {
+      const blocked = needPublication(
+        required,
+        dependency === "silver" && !crossProduct ? "any" : "all",
+        resolvedMetric?.intent,
+      );
+      if (blocked) return blocked;
+    }
+  }
+  if (
+    !workflowOnly &&
+    !metricHint &&
+    /\b(data|datasets?|products?|analytics|statistics|kpis?)\b/.test(question)
+  ) {
+    const blocked = needPublication(["member360", "claims360"], "any");
+    if (blocked) return blocked;
+  }
   const whyImpact =
     /\b(impact|changed?|difference|delta|what.if)\b/i.test(question) ||
     (/why|again/i.test(question) && context.previous?.intent === "impact");
   if (whyImpact) {
+    const blocked = needPublication(
+      ["member360", "claims360"],
+      "any",
+      "impact",
+    );
+    if (blocked) return blocked;
     if (!context.impact) {
       guard(
         "projection",
@@ -516,11 +643,7 @@ export async function answerQuestion(
       "This local demo supports the declared product snapshot, not arbitrary rolling time windows. Ask for snapshot measures or inspect the production semantic contract.",
       "clarification",
     );
-  const workflow =
-    /\b(explain|how (does|do|are|is)|architecture|ontology|schema|business rule|survivorship|deduplication|matching|golden record|privacy|medallion|production|calculated|defined)\b/i.test(
-      question,
-    );
-  if (workflow) {
+  if (workflowOnly) {
     if (!retrieval.hits.length)
       return result(
         "The knowledge base has no sufficient evidence for that question. Try a specific entity, business rule or product.",
@@ -543,45 +666,9 @@ export async function answerQuestion(
   }
   let intent: AnalyticsResult["intent"];
   let metric: ProductMetric = "members";
-  if (/denial|denied|rate/i.test(question)) {
-    intent = "practice";
-    metric = "denialRate";
-  } else if (
-    /paid|payment|allowed|submitted|spend|financial|amount/i.test(question)
-  ) {
-    intent = "practice";
-    metric = /submitted/i.test(question)
-      ? "submitted"
-      : /allowed/i.test(question)
-        ? "allowed"
-        : "paid";
-  } else if (/claim|line item/i.test(question)) {
-    intent = "practice";
-    metric = /line/i.test(question) ? "lines" : "claims";
-  } else if (/diabet|diagnos|cohort|condition/i.test(question)) {
-    intent = /diabet/i.test(question) ? "diabetes" : "cohort";
-    metric = "diabetes";
-  } else if (/medication|drug|pharmacy|switch/i.test(question)) {
-    intent = "medication";
-    metric = /switch/.test(question)
-      ? "switchRate"
-      : /multiple/.test(question)
-        ? "multiple"
-        : /event/.test(question)
-          ? "medicationEvents"
-          : "medicated";
-  } else if (/practice|provider/i.test(question)) {
-    intent = "practice";
-    metric = "practices";
-  } else if (/source|feed/i.test(question)) {
-    intent = "source";
-    metric = "sources";
-  } else if (/coverage|active|eligibility/i.test(question)) {
-    intent = "overview";
-    metric = "active";
-  } else if (/member|patient|person|overview|summary|count/i.test(question)) {
-    intent = "overview";
-    metric = /person|golden/i.test(question) ? "persons" : "members";
+  if (resolvedMetric) {
+    intent = resolvedMetric.intent;
+    metric = resolvedMetric.metric;
   } else if (
     /^(and |also |what about|break (that|it) down|again)/i.test(question)
   ) {
@@ -661,44 +748,18 @@ export async function answerQuestion(
   );
   const products = context.products;
   const required = METRICS.find((m) => m.id === metric)!.product;
-  if (
-    !projected &&
-    (!products ||
-      (required === "silver"
-        ? !products.member360.published && !products.claims360.published
-        : !products[required].published))
-  ) {
-    guard(
-      "publication",
-      "Published business views",
-      "blocked",
-      "The required business view has not been published. No product aggregate was calculated.",
-    );
-    return result(
-      `Publish ${required === "claims360" ? "Claims 360" : required === "member360" ? "Member 360" : "a Gold product"} before calculating this metric. Workflow and ontology knowledge are available now.`,
-      "explanation",
-      { intent },
-    );
-  }
   const crossProduct =
-    !projected &&
-    /diabet/i.test(question) &&
-    /paid|spend|amount/i.test(question);
-  if (
-    crossProduct &&
-    (!products?.member360.published || !products.claims360.published)
-  ) {
-    guard(
-      "publication",
-      "Published business views",
-      "blocked",
-      "Both Member 360 and Claims 360 must be published for a cross-product cohort calculation. No product aggregate was calculated.",
-    );
-    return result(
-      "Publish both Member 360 and Claims 360 to use this cross-product join.",
-      "explanation",
-    );
-  }
+    !projected && /diabet/.test(question) && /paid|spend|amount/.test(question);
+  const requiredProducts: ProductId[] =
+    crossProduct || required === "silver"
+      ? ["member360", "claims360"]
+      : [required];
+  const publicationBlock = needPublication(
+    requiredProducts,
+    required === "silver" && !crossProduct ? "any" : "all",
+    intent,
+  );
+  if (publicationBlock) return publicationBlock;
   guard(
     "publication",
     "Published business views",

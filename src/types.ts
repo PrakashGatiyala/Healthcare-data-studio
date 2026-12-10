@@ -1,5 +1,6 @@
 import type {
   DatasetKind,
+  ProductId,
   DomainSilver,
   ProductBundle,
   ProductImpact,
@@ -311,6 +312,7 @@ export interface PrivacyValidation {
   impact: string;
 }
 export interface AnalyticsResult {
+  publicationRequired?: { products: ProductId[]; mode: "all" | "any" };
   text: string;
   trace?: AnswerTrace;
   productMetric?: string;

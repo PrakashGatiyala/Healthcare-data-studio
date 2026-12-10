@@ -758,3 +758,94 @@ test("agent traces preserve follow-up lookup, unavailable aggregates, cross-prod
   );
   assert.equal(stale.trace.tool, null);
 });
+
+test("unpublished data questions request publication with no placeholder results, including explain-prefixed and projected requests", async () => {
+  const unpublished = structuredClone(bundle);
+  // Guarding publication must not read candidate records, even when they contain data.
+  for (const product of [unpublished.member360, unpublished.claims360]) {
+    Object.defineProperty(product, "rows", {
+      get() {
+        throw new Error("Unpublished records were accessed");
+      },
+    });
+  }
+  const questions = [
+    ["How many members have active coverage?", ["member360"]],
+    ["How much was paid?", ["claims360"]],
+    ["Explain our current claim totals", ["claims360"]],
+    ["Explain our current diabetes results", ["member360"]],
+    ["What was paid for members with diabetes?", ["member360", "claims360"]],
+    ["What was paid for Northside Practice?", ["claims360"]],
+    ["Show the therapy switching rate", ["member360"]],
+    ["Show Gold data", ["member360", "claims360"]],
+    ["Why did the KPIs change?", ["member360", "claims360"]],
+    ["How many patient golden records?", ["member360", "claims360"]],
+    ["Show projected diabetes counts", ["member360"]],
+  ];
+  for (const products of [null, unpublished])
+    for (const [question, required] of questions) {
+      const answer = await agent.answerQuestion(question, {
+        products,
+        impact: null,
+      });
+      assert.match(answer.text, /^Publish .*Gold → Data products/, question);
+      assert.deepEqual(answer.publicationRequired.products, required, question);
+      assert.equal(answer.metrics, undefined, question);
+      assert.equal(answer.rows, undefined, question);
+      assert.equal(answer.chart, undefined, question);
+      assert.equal(answer.trace.tool, null, question);
+      assert.equal(
+        answer.trace.guardrails.find((c) => c.id === "publication").status,
+        "blocked",
+        question,
+      );
+      assert.equal(answer.trace.stages.length, 3, question);
+      assert.equal(answer.trace.stages[2].status, "limited", question);
+      assert.equal(answer.provenance, "workflow", question);
+    }
+  const explanation = await agent.answerQuestion(
+    "Explain the Member 360 ontology",
+    { products: unpublished, impact: null },
+  );
+  assert.equal(explanation.intent, "workflow");
+  assert.equal(explanation.publicationRequired, undefined);
+  assert.equal(explanation.trace.tool, null);
+});
+
+test("independent publication requests the missing product and published data returns actual calculated answers", async () => {
+  const claimsOnly = {
+    ...published,
+    member360: { ...published.member360, published: false },
+  };
+  const membersOnly = {
+    ...published,
+    claims360: { ...published.claims360, published: false },
+  };
+  const noMembers = await agent.answerQuestion("How many members?", {
+    products: claimsOnly,
+    impact: null,
+  });
+  assert.deepEqual(noMembers.publicationRequired.products, ["member360"]);
+  const noClaims = await agent.answerQuestion("How much was paid?", {
+    products: membersOnly,
+    impact: null,
+  });
+  assert.deepEqual(noClaims.publicationRequired.products, ["claims360"]);
+  const cross = await agent.answerQuestion(
+    "What was paid for members with diabetes?",
+    { products: claimsOnly, impact: null },
+  );
+  assert.deepEqual(cross.publicationRequired.products, ["member360"]);
+  const amount = await agent.answerQuestion(
+    "Explain our current claim totals",
+    { products: claimsOnly, impact: null },
+  );
+  assert.equal(amount.publicationRequired, undefined);
+  assert.equal(amount.provenance, "published");
+  assert.equal(amount.metrics[0].value, "8");
+  const active = await agent.answerQuestion(
+    "How many members have active coverage?",
+    { products: membersOnly, impact: null },
+  );
+  assert.equal(active.metrics[0].value, "7");
+});
