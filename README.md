@@ -94,6 +94,8 @@ The question service combines retrieved knowledge with typed aggregate product t
 
 Every answer displays three independently expandable execution stages: **Ontology retrieved**, **Context fetched from RAG**, and **LLM synthesis & guardrails**. Inspect resolved concepts/synonyms and relationships, exact retrieved passages with sources/versions/ranking, then actual tool parameters, snapshot IDs and guardrail outcomes. Generation is explicitly simulated; no live LLM is called. Clarifications, unsupported questions, private-identity refusals and unavailable data show the same stages with honest no-match, stopped, limited or not-reached outcomes. No hidden model reasoning is presented.
 
+Each reply plays its recorded **Ontology → RAG → LLM** stages in order (800 ms each), then reveals the answer text over at most 2.2 seconds. These timings are demo presentation, not model latency. Metrics, tables and exactly **one clickable follow-up question** appear after the text finishes. **Skip animation** reveals the complete reply; reduced-motion preferences bypass playback automatically. Presentation timestamps survive navigation and minimize/expand, so history does not replay. Reset/source invalidation remove pending presentation with the conversation.
+
 Example questions:
 
 - “Explain the Silver golden record.”

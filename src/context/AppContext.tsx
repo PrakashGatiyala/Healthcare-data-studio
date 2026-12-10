@@ -455,6 +455,15 @@ function useAppState() {
         productImpact: null,
       }));
     },
+    skipAgentAnimation: (id: string) =>
+      setState((previous) => ({
+        ...previous,
+        chat: previous.chat.map((message) =>
+          message.id === id
+            ? { ...message, presentationStartedAt: undefined }
+            : message,
+        ),
+      })),
     ask: (question: string) =>
       execute(
         "Running analytics agent",
@@ -484,7 +493,16 @@ function useAppState() {
           return {
             chat: [
               ...state.chat,
-              { id: crypto.randomUUID(), question: question.trim(), answer },
+              {
+                id: crypto.randomUUID(),
+                question: question.trim(),
+                answer,
+                presentationStartedAt: window.matchMedia(
+                  "(prefers-reduced-motion: reduce)",
+                ).matches
+                  ? undefined
+                  : Date.now(),
+              },
             ],
           };
         },

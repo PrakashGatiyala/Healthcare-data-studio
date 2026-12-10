@@ -1,7 +1,12 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+} from "react";
 import {
   Bot,
-  GitBranch,
   LoaderCircle,
   Maximize2,
   Minimize2,
@@ -9,14 +14,34 @@ import {
   Send,
   X,
 } from "lucide-react";
-import { Link } from "react-router-dom";
 import { useApp } from "../context/AppContext";
-import AgentAnswerTrace from "./AgentAnswerTrace";
-import DataTable from "./DataTable";
+import AgentReply from "./AgentReply";
+import { useReducedMotion, useReplyPresentation } from "./useReplyPresentation";
 
 export default function FloatingAgent() {
-  const { state, busy, error, ask, openAgent, setAgentMode, setAgentDraft } =
-    useApp();
+  const {
+    state,
+    busy,
+    error,
+    ask,
+    openAgent,
+    setAgentMode,
+    setAgentDraft,
+    skipAgentAnimation,
+  } = useApp();
+  const reducedMotion = useReducedMotion();
+  const latest = useReplyPresentation(state.chat.at(-1), reducedMotion);
+  const presenting = !latest.complete;
+  useEffect(() => {
+    const message = state.chat.at(-1);
+    if (reducedMotion && message?.presentationStartedAt !== undefined)
+      skipAgentAnimation(message.id);
+  }, [
+    reducedMotion,
+    state.chat.at(-1)?.id,
+    state.chat.at(-1)?.presentationStartedAt,
+    skipAgentAnimation,
+  ]);
   const [pending, setPending] = useState("");
   const [mobile, setMobile] = useState(
     () => window.matchMedia("(max-width: 640px)").matches,
@@ -25,6 +50,11 @@ export default function FloatingAgent() {
   const launcher = useRef<HTMLButtonElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const messages = useRef<HTMLDivElement>(null);
+  const pinned = useRef(true);
+  const scrollPresentation = useCallback(() => {
+    if (pinned.current && messages.current)
+      messages.current.scrollTop = messages.current.scrollHeight;
+  }, []);
   const wasOpen = useRef(false);
   const open = state.agent.mode !== "closed";
   const modal = open && (mobile || state.agent.mode === "expanded");
@@ -97,7 +127,8 @@ export default function FloatingAgent() {
     };
   }, [open, modal, setAgentMode]);
   async function submit(value: string) {
-    if (!value.trim() || busy) return;
+    if (!value.trim() || busy || presenting) return;
+    pinned.current = true;
     setPending(value.trim());
     if (await ask(value.trim())) setAgentDraft("");
     setPending("");
@@ -197,6 +228,12 @@ export default function FloatingAgent() {
           </div>
           <div
             ref={messages}
+            onScroll={() => {
+              const node = messages.current;
+              if (node)
+                pinned.current =
+                  node.scrollHeight - node.scrollTop - node.clientHeight < 70;
+            }}
             className="agent-messages"
             role="log"
             aria-live="polite"
@@ -215,7 +252,7 @@ export default function FloatingAgent() {
                   {examples.map((example) => (
                     <button
                       key={example}
-                      disabled={!!busy}
+                      disabled={!!busy || presenting}
                       onClick={() => void submit(example)}
                     >
                       {example}
@@ -225,103 +262,19 @@ export default function FloatingAgent() {
               </div>
             )}
             {state.chat.map((message) => (
-              <article className="exchange" key={message.id}>
-                <div className="bubble">
-                  <span className="sr-only">You: </span>
-                  {message.question}
-                </div>
-                <div className="answer">
-                  <span
-                    className={`pill ${message.answer.provenance === "projected" || message.answer.publicationRequired ? "warn" : ""}`}
-                  >
-                    {message.answer.publicationRequired
-                      ? "Publication required"
-                      : message.answer.provenance === "projected"
-                        ? "What-if projection"
-                        : message.answer.provenance === "published"
-                          ? "Calculated · Published Gold"
-                          : message.answer.kind === "clarification"
-                            ? "Clarification needed"
-                            : message.answer.kind === "blocked"
-                              ? "Aggregate access only"
-                              : "Local workflow help"}
-                  </span>
-                  <p>{message.answer.text}</p>
-                  {message.answer.publicationRequired && (
-                    <Link
-                      className="textbtn publication-link"
-                      to="/gold"
-                      onClick={() => setAgentMode("closed")}
-                    >
-                      Go to Gold data products →
-                    </Link>
-                  )}
-                  {message.answer.metrics && (
-                    <div className="agent-metrics">
-                      {message.answer.metrics.map((metric) => (
-                        <div key={metric.label}>
-                          <b>{metric.value}</b>
-                          <span>{metric.label}</span>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                  {!!message.answer.chart?.length && (
-                    <div
-                      className="agent-bars"
-                      aria-label="Patient counts by category"
-                    >
-                      {message.answer.chart.slice(0, 8).map((row) => (
-                        <div key={row.label}>
-                          <span>{row.label}</span>
-                          <div>
-                            <i
-                              style={{
-                                width: `${Math.max(2, (row.value / Math.max(...message.answer.chart!.map((item) => item.value))) * 100)}%`,
-                              }}
-                            />
-                          </div>
-                          <b>{row.value}</b>
-                        </div>
-                      ))}
-                      {message.answer.chart.length > 8 && (
-                        <small>
-                          Top eight categories; the table contains all
-                          categories.
-                        </small>
-                      )}
-                    </div>
-                  )}
-                  {message.answer.rows && (
-                    <DataTable
-                      rows={message.answer.rows}
-                      columns={message.answer.columns}
-                      empty="No matching categories."
-                    />
-                  )}
-                  {message.answer.trace && (
-                    <AgentAnswerTrace trace={message.answer.trace} />
-                  )}
-                  {!!message.answer.trace?.retrieval.length && (
-                    <div className="answer-citations">
-                      {message.answer.trace.retrieval.map((hit) => (
-                        <span key={hit.id} title={hit.text}>
-                          [{hit.id}]
-                        </span>
-                      ))}
-                    </div>
-                  )}
-                  {message.answer.kind === "calculated" && (
-                    <Link
-                      className="textbtn lineagelink"
-                      onClick={() => setAgentMode("closed")}
-                      to={`/lineage?measure=${message.answer.productMetric || "members"}&response=${message.id}`}
-                    >
-                      <GitBranch size={14} /> View response lineage
-                    </Link>
-                  )}
-                </div>
-              </article>
+              <AgentReply
+                key={message.id}
+                message={message}
+                disabled={!!busy || presenting}
+                reducedMotion={reducedMotion}
+                onFollowUp={(question) => void submit(question)}
+                onSkip={(id) => {
+                  skipAgentAnimation(id);
+                  requestAnimationFrame(() => input.current?.focus());
+                }}
+                onClose={() => setAgentMode("closed")}
+                onAdvance={scrollPresentation}
+              />
             ))}
             {pending && (
               <>
@@ -348,7 +301,7 @@ export default function FloatingAgent() {
               rows={2}
               maxLength={2000}
               value={state.agent.draft}
-              disabled={!!busy}
+              disabled={!!busy || presenting}
               placeholder="Ask a question or follow up…"
               onChange={(event) => setAgentDraft(event.target.value)}
               onKeyDown={(event) => {
@@ -360,7 +313,7 @@ export default function FloatingAgent() {
             />
             <button
               className="btn"
-              disabled={!!busy || !state.agent.draft.trim()}
+              disabled={!!busy || presenting || !state.agent.draft.trim()}
               aria-label="Send question"
             >
               <Send size={18} />

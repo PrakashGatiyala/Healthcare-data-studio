@@ -296,6 +296,42 @@ function questionMetric(
     };
   return null;
 }
+function nextQuestion(
+  question: string,
+  kind: AnalyticsResult["kind"],
+  extra: Partial<AnalyticsResult>,
+): string {
+  let suggestion: string;
+  if (extra.publicationRequired)
+    suggestion = `How do I publish ${extra.publicationRequired.products.map((id) => (id === "member360" ? "Member 360" : "Claims 360")).join(extra.publicationRequired.mode === "any" ? " or " : " and ")}?`;
+  else if (kind === "blocked")
+    suggestion = "How does aggregate-only access protect patient identities?";
+  else if (kind === "unsupported")
+    suggestion = "Can you explain the Member 360 ontology?";
+  else if (kind === "clarification")
+    suggestion = /diabet/.test(question)
+      ? "What was paid for members with diabetes?"
+      : "How many members have active coverage?";
+  else if (extra.provenance === "projected")
+    suggestion =
+      extra.intent === "impact"
+        ? "How many members have diabetes in the projected scenario?"
+        : "Why did the KPIs change?";
+  else if (extra.intent === "workflow")
+    suggestion = /matching|identity/.test(question)
+      ? "How does survivorship build the patient golden record?"
+      : "How does identity matching work?";
+  else if (extra.productMetric === "diabetes" || extra.intent === "cohort")
+    suggestion = "Can you break that down by diagnosis?";
+  else if (["paid", "submitted", "allowed"].includes(extra.productMetric || ""))
+    suggestion = "What is the denial rate?";
+  else if (extra.productMetric === "denialRate")
+    suggestion = "What are submitted, allowed and paid amounts?";
+  else suggestion = "How many members have diabetes?";
+  return suggestion.toLowerCase().trim() === question.toLowerCase().trim()
+    ? "How does Gold publication work?"
+    : suggestion;
+}
 export async function answerQuestion(
   question: string,
   context: QuestionContext,
@@ -469,6 +505,7 @@ export async function answerQuestion(
       lineage: "overview",
       trace,
       ...extra,
+      followUpQuestion: nextQuestion(question, kind, extra),
     };
   };
   if (

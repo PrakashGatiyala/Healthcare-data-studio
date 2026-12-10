@@ -312,6 +312,7 @@ export interface PrivacyValidation {
   impact: string;
 }
 export interface AnalyticsResult {
+  followUpQuestion?: string;
   publicationRequired?: { products: ProductId[]; mode: "all" | "any" };
   text: string;
   trace?: AnswerTrace;
@@ -329,6 +330,7 @@ export interface AnalyticsResult {
   lineage: "cohort" | "practice" | "medication" | "overview";
 }
 export interface ChatMessage {
+  presentationStartedAt?: number;
   id: string;
   question: string;
   answer: AnalyticsResult;

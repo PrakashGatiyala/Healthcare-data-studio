@@ -619,6 +619,16 @@ test("every agent response records ontology, RAG context and synthesis with actu
       question,
     );
     assert.equal(answer.trace.synthesis.mode, "simulated", question);
+    assert.equal(typeof answer.followUpQuestion, "string", question);
+    assert.equal(
+      (answer.followUpQuestion.match(/\?/g) || []).length,
+      1,
+      question,
+    );
+    assert.notEqual(
+      answer.followUpQuestion.toLowerCase(),
+      question.toLowerCase(),
+    );
     assert.match(
       answer.trace.synthesis.outcome,
       /No live LLM was called/,

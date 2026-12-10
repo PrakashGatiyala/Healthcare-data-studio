@@ -31,6 +31,7 @@ async function compile(relative) {
 }
 await writeFile(join(out, "package.json"), '{"type":"module"}');
 for (const name of [
+  "services/agentPresentation",
   "services/mockService",
   "services/domainService",
   "services/agentService",
@@ -52,4 +53,8 @@ export const impacts = await import(
 );
 export const registry = await import(
   pathToFileURL(join(out, "model/registry.js"))
+);
+
+export const presentation = await import(
+  pathToFileURL(join(out, "services/agentPresentation.js"))
 );
