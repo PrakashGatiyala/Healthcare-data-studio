@@ -1001,7 +1001,7 @@ export const PRODUCTION = [
   },
   {
     stage: "Agent",
-    demo: "Lexical + ontology retrieval, typed aggregate tools and simulated answer composition",
+    demo: "Bounded local GraphRAG retrieval, published healthcare graph queries and simulated answer composition",
     production:
       "Authorized knowledge indexing/search, optional vector retrieval, analytics services and a model gateway; permission filters, grounded generation and evaluation.",
     evidence:

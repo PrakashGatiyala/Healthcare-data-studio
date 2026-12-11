@@ -201,6 +201,7 @@ export interface AgentTraceStage {
   summary: string;
 }
 export interface AnswerTrace {
+  graph: import("./graph").GraphTrace;
   stages: AgentTraceStage[];
   guardrails: AgentGuardrail[];
   retrievalQuery: string;

@@ -15,6 +15,8 @@ import {
   X,
 } from "lucide-react";
 import { useApp } from "../context/AppContext";
+import GraphPreview from "./GraphPreview";
+import { retrieveGraphKnowledge } from "../services/localGraphRag";
 import AgentReply from "./AgentReply";
 import { useReducedMotion, useReplyPresentation } from "./useReplyPresentation";
 
@@ -29,6 +31,7 @@ export default function FloatingAgent() {
     setAgentDraft,
     skipAgentAnimation,
   } = useApp();
+  const [sampleGraph, setSampleGraph] = useState(false);
   const reducedMotion = useReducedMotion();
   const latest = useReplyPresentation(state.chat.at(-1), reducedMotion);
   const presenting = !latest.complete;
@@ -140,7 +143,7 @@ export default function FloatingAgent() {
   const examples = state.gold
     ? [
         "How many members have active coverage?",
-        "What are submitted, allowed and paid amounts?",
+        "What was paid for members with diabetes?",
         "How many members have diabetes?",
         "Explain the Member 360 ontology",
         ...(state.productImpact ? ["Why did the KPIs change?"] : []),
@@ -224,7 +227,7 @@ export default function FloatingAgent() {
             </div>
           </div>
           <div className="agent-local">
-            Actual local retrieval + typed tools · Simulated generation
+            Local GraphRAG + healthcare graph queries · Simulated LLM
           </div>
           <div
             ref={messages}
@@ -248,6 +251,25 @@ export default function FloatingAgent() {
                   published Member 360 and Claims 360. Inspect the evidence
                   behind each answer.
                 </p>
+                <button
+                  type="button"
+                  className="btn secondary small"
+                  onClick={() => setSampleGraph((v) => !v)}
+                >
+                  {sampleGraph
+                    ? "Hide sample graph"
+                    : "Preview sample healthcare graph"}
+                </button>
+                {sampleGraph && (
+                  <GraphPreview
+                    graph={
+                      retrieveGraphKnowledge(
+                        "Explain member coverage and claims",
+                      ).graph
+                    }
+                    sample
+                  />
+                )}
                 <div className="suggest vertical">
                   {examples.map((example) => (
                     <button

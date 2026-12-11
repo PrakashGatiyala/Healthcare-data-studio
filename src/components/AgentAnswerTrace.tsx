@@ -7,6 +7,7 @@ import {
   AlertTriangle,
   LoaderCircle,
 } from "lucide-react";
+import GraphPreview from "./GraphPreview";
 import type { AnswerTrace, AgentGuardrail, AgentTraceStage } from "../domain";
 const stageLabels: Record<AgentTraceStage["status"], string> = {
   completed: "Completed",
@@ -23,10 +24,26 @@ const guardLabels: Record<AgentGuardrail["status"], string> = {
 export default function AgentAnswerTrace({
   trace,
   activeStage = 3,
+  revealFacts = true,
 }: {
   trace: AnswerTrace;
   activeStage?: number;
+  revealFacts?: boolean;
 }) {
+  const previewNodes = trace.graph.nodes.filter(
+    (n) => n.kind !== "evidence" && !n.id.startsWith("filter:"),
+  );
+  const previewIds = new Set(previewNodes.map((n) => n.id));
+  const visibleGraph = revealFacts
+    ? trace.graph
+    : {
+        ...trace.graph,
+        facts: [],
+        nodes: previewNodes,
+        edges: trace.graph.edges.filter(
+          (e) => previewIds.has(e.from) && previewIds.has(e.to),
+        ),
+      };
   const icons = { ontology: Network, rag: Search, synthesis: ShieldCheck };
   return (
     <section className="answer-trace" aria-label="How this answer was produced">
@@ -100,8 +117,8 @@ export default function AgentAnswerTrace({
                         </p>
                         <p>
                           Concepts are resolved from healthcare names and
-                          synonyms. Directly related concepts are added through
-                          one relationship hop.
+                          synonyms. Graph RAG follows typed relationships with a
+                          bounded traversal budget.
                         </p>
                         {trace.ontologyEntries.length ? (
                           trace.ontologyEntries.map((entry) => (
@@ -262,6 +279,9 @@ export default function AgentAnswerTrace({
                   </div>
                 )}
               </details>
+              {complete && stage.id === "rag" && (
+                <GraphPreview graph={visibleGraph} />
+              )}
             </li>
           );
         })}

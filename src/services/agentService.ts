@@ -1,121 +1,39 @@
+import {
+  buildHealthcareGraph,
+  healthcareMetrics,
+  healthcareCategories,
+  graphDiabetesPayments,
+  metricGraphFact,
+} from "./healthcareGraph";
+import {
+  retrieveGraphKnowledge,
+  resolveGraphConcepts,
+  attachGraphFacts,
+} from "./localGraphRag";
+import type { GraphFact } from "../graph";
 import type { AnalyticsResult, DataRow } from "../types";
 import type {
   AnswerTrace,
   AgentGuardrail,
-  ClaimRecord,
-  MemberRecord,
   ProductBundle,
   ProductImpact,
   ProductMetric,
   ProductId,
   ProductMetrics,
-  RetrievalHit,
 } from "../domain";
-import {
-  ENTITIES,
-  KNOWLEDGE,
-  RELATIONSHIPS,
-  MEASURES,
-  VERSIONS,
-} from "../model/registry";
+import { ENTITIES, RELATIONSHIPS, MEASURES, VERSIONS } from "../model/registry";
 export const METRICS = MEASURES;
-const round = (v: number) => Math.round(v * 100) / 100;
 export function calculateProductMetrics(
   products: ProductBundle | null,
   publishedOnly = true,
 ): ProductMetrics {
-  const members =
-    products && (!publishedOnly || products.member360.published)
-      ? (products.member360.rows as MemberRecord[])
-      : null;
-  const claims =
-    products && (!publishedOnly || products.claims360.published)
-      ? (products.claims360.rows as ClaimRecord[])
-      : null;
-  const pharmacy = !!products?.availableDatasets.includes("pharmacy");
-  const eligible = members?.filter((row) => row.medications.length > 0) || [];
-  const multiple = eligible.filter(
-    (row) =>
-      new Set(
-        row.medication_events.map((event) => event.medication.toLowerCase()),
-      ).size > 1,
-  ).length;
-  const finalized = claims?.filter((row) => row.outcome !== "pending") || [];
-  const known = (field: "allowed_amount" | "paid_amount") => {
-    const rows = claims?.filter((row) => row[field] !== null);
-    return rows?.length
-      ? round(rows.reduce((sum, row) => sum + row[field]!, 0))
-      : null;
-  };
-  return {
-    values: {
-      persons: products && (members || claims) ? products.personCount : null,
-      members: members?.length ?? null,
-      active: members?.filter((row) => row.active_coverage).length ?? null,
-      claims: claims?.length ?? null,
-      lines: claims ? products!.claims360.lines.length : null,
-      submitted: claims
-        ? round(claims.reduce((sum, row) => sum + row.submitted_amount, 0))
-        : null,
-      allowed: known("allowed_amount"),
-      paid: known("paid_amount"),
-      pending:
-        claims?.filter((row) => row.outcome === "pending").length ?? null,
-      denialRate:
-        claims && finalized.length
-          ? (finalized.filter((row) => row.outcome === "denied").length /
-              finalized.length) *
-            100
-          : null,
-      diabetes:
-        members?.filter((row) =>
-          row.diagnoses.some((code) => /^E1[0-4]/.test(code)),
-        ).length ?? null,
-      medicationEvents:
-        members && pharmacy
-          ? members.reduce((sum, row) => sum + row.medication_events.length, 0)
-          : null,
-      medicated: members && pharmacy ? eligible.length : null,
-      multiple: members && pharmacy ? multiple : null,
-      switchRate:
-        members && pharmacy && eligible.length
-          ? (multiple / eligible.length) * 100
-          : null,
-      practices: claims
-        ? new Set(claims.map((row) => row.provider)).size
-        : null,
-      sources: members
-        ? new Set(members.flatMap((row) => row.sources)).size
-        : null,
-    },
-  };
+  return healthcareMetrics(buildHealthcareGraph(products, publishedOnly));
 }
 export function categoryCounts(
   products: ProductBundle | null,
   publishedOnly = true,
 ): Record<string, { label: string; value: number }[]> {
-  const members =
-    products && (!publishedOnly || products.member360.published)
-      ? (products.member360.rows as MemberRecord[])
-      : [];
-  const claims =
-    products && (!publishedOnly || products.claims360.published)
-      ? (products.claims360.rows as ClaimRecord[])
-      : [];
-  const count = (values: string[]) => {
-    const counts = new Map<string, number>();
-    for (const v of values) counts.set(v, (counts.get(v) || 0) + 1);
-    return [...counts]
-      .sort(([a], [b]) => a.localeCompare(b))
-      .map(([label, value]) => ({ label, value }));
-  };
-  return {
-    diagnosis: count(members.flatMap((row) => [...new Set(row.diagnoses)])),
-    medication: count(members.flatMap((row) => [...new Set(row.medications)])),
-    source: count(members.flatMap((row) => [...new Set(row.sources)])),
-    practice: count(claims.map((row) => row.provider)),
-    outcome: count(claims.map((row) => row.outcome)),
-  };
+  return healthcareCategories(buildHealthcareGraph(products, publishedOnly));
 }
 export function formatMetric(
   id: ProductMetric,
@@ -127,82 +45,11 @@ export function formatMetric(
   const prefix = delta && value > 0 ? "+" : "";
   return `${prefix}${unit === "money" ? `$${value.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : unit === "percent" ? `${value.toFixed(1)}${delta ? " pp" : "%"}` : value.toLocaleString()}`;
 }
-const stop = new Set(
-  "a an the is are was were be to of for in on at with and or how what which why do does can this that it show me many much about explain please tell more have has by from as data".split(
-    " ",
-  ),
-);
-const tokens = (s: string) =>
-  s
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, " ")
-    .split(/\s+/)
-    .filter((t) => t && !stop.has(t))
-    .map((t) => (t.length > 4 && t.endsWith("s") ? t.slice(0, -1) : t));
 export function resolveConcepts(question: string): string[] {
-  const query = tokens(question);
-  const set = new Set(query);
-  return ENTITIES.filter((entity) =>
-    [entity.id, entity.label, ...entity.synonyms].some((alias) => {
-      const terms = tokens(alias);
-      return terms.length && terms.every((term) => set.has(term));
-    }),
-  ).map((entity) => entity.id);
+  return resolveGraphConcepts(question);
 }
-export function retrieveKnowledge(question: string): {
-  concepts: string[];
-  expandedConcepts: string[];
-  hits: RetrievalHit[];
-} {
-  const concepts = resolveConcepts(question);
-  const expanded = new Set(concepts);
-  RELATIONSHIPS.filter(
-    (edge) => concepts.includes(edge.from) || concepts.includes(edge.to),
-  ).forEach((edge) => {
-    expanded.add(edge.from);
-    expanded.add(edge.to);
-  });
-  const query = [...new Set(tokens(question))];
-  const documents = KNOWLEDGE.map((entry) => ({
-    entry,
-    terms: tokens(`${entry.title} ${entry.text}`),
-  }));
-  const hits = documents
-    .map(({ entry, terms }) => {
-      const exact = query.filter((t) => terms.includes(t));
-      const concept = entry.concepts.some((id) => concepts.includes(id));
-      const related = entry.concepts.some((id) => expanded.has(id));
-      if (!exact.length && !concept && !related) return null;
-      const score =
-        exact.reduce(
-          (sum, t) =>
-            sum +
-            Math.log(
-              1 +
-                documents.length /
-                  (1 + documents.filter((doc) => doc.terms.includes(t)).length),
-            ) *
-              (tokens(entry.title).includes(t) ? 2 : 1),
-          0,
-        ) + (concept ? 4 : related ? 2 : 0);
-      return {
-        id: entry.id,
-        title: entry.title,
-        text: entry.text,
-        score: round(score),
-        concepts: entry.concepts,
-        source: entry.source,
-        version: entry.version,
-      };
-    })
-    .filter((hit): hit is RetrievalHit => !!hit && hit.score >= 1.5)
-    .sort((a, b) => b.score - a.score || a.id.localeCompare(b.id))
-    .slice(0, 5);
-  return {
-    concepts,
-    expandedConcepts: [...expanded].filter((id) => !concepts.includes(id)),
-    hits,
-  };
+export function retrieveKnowledge(question: string) {
+  return retrieveGraphKnowledge(question, questionMetric(question)?.metric);
 }
 export function productSnapshotForAgent(
   products: ProductBundle | null,
@@ -339,7 +186,9 @@ export async function answerQuestion(
   question = question.trim().toLowerCase();
   await new Promise((resolve) => setTimeout(resolve, 180));
   const retrieval = retrieveKnowledge(question);
+  let executedFacts: GraphFact[] = [];
   const trace: AnswerTrace = {
+    graph: retrieval.graph,
     stages: [],
     guardrails: [],
     retrievalQuery: question,
@@ -480,10 +329,10 @@ export async function answerQuestion(
       },
       {
         id: "rag",
-        label: "Context fetched from RAG",
+        label: "Context fetched from Graph RAG",
         status: hits ? "completed" : "no-match",
         summary: hits
-          ? `${hits} ranked knowledge entries retrieved from the local knowledge base.`
+          ? `${trace.graph.paths.length} graph paths selected ${hits} supporting knowledge entries.`
           : "No relevant context found in the local knowledge base.",
       },
       {
@@ -497,6 +346,85 @@ export async function answerQuestion(
             : "Evidence-based response · simulated synthesis; no live LLM.",
       },
     ];
+    const scope =
+      extra.provenance === "projected"
+        ? "projected"
+        : trace.tool
+          ? "published"
+          : "knowledge";
+    if (
+      !executedFacts.length &&
+      trace.tool &&
+      trace.parameters.metric &&
+      scope === "published"
+    ) {
+      const metric = trace.parameters.metric as ProductMetric;
+      executedFacts = [
+        metricGraphFact(
+          buildHealthcareGraph(context.products),
+          metric,
+          extra.metrics?.[0]?.value || "Unavailable",
+        ),
+      ];
+      executedFacts[0].label = METRICS.find((m) => m.id === metric)!.label;
+      for (const row of extra.rows || []) {
+        const measure = METRICS.find((m) => m.label === row.Measure);
+        if (
+          measure &&
+          !executedFacts.some((f) => f.id === `result:${measure.id}`)
+        ) {
+          const fact = metricGraphFact(
+            buildHealthcareGraph(context.products),
+            measure.id,
+            String(row.Value),
+          );
+          fact.label = measure.label;
+          executedFacts.push(fact);
+        }
+      }
+    }
+    if (scope === "projected" && context.impact)
+      executedFacts = context.impact.comparisons
+        .filter((c) =>
+          trace.parameters.metric
+            ? c.id === trace.parameters.metric
+            : c.status === "changed",
+        )
+        .slice(0, 4)
+        .map((c) => ({
+          id: `result:${c.id}`,
+          label: METRICS.find((m) => m.id === c.id)!.label,
+          value: formatMetric(c.id, c.after),
+          products:
+            METRICS.find((m) => m.id === c.id)!.product === "claims360"
+              ? ["claims360"]
+              : ["member360"],
+          inputCount: 0,
+          matchedCount: 0,
+          relationship: "Published baseline → isolated aggregate projection",
+          detail:
+            "Read from recorded scenario aggregates; no projected instance graph or live publication was substituted.",
+        }));
+    trace.graph = attachGraphFacts(
+      trace.graph,
+      executedFacts,
+      scope === "projected"
+        ? context.impact?.id || null
+        : trace.tool
+          ? context.products?.id || null
+          : null,
+      scope,
+      extra.publicationRequired
+        ? "Publication required. Knowledge paths are visible, but no patient-data graph query ran."
+        : kind === "blocked"
+          ? "Restricted identity request. No patient-data graph query ran."
+          : kind === "clarification"
+            ? "Clarification required before selecting a data path."
+            : trace.tool
+              ? "The answer uses the recorded graph query and selected context."
+              : "Knowledge graph retrieval only; no patient-data query ran.",
+    );
+    if (kind === "blocked") trace.graph.query = "Restricted identity request";
     trace.steps = trace.stages.map((stage) => stage.label);
     return {
       text,
@@ -725,6 +653,7 @@ export async function answerQuestion(
     const resolved = METRICS.find((item) => item.id === metric)!;
     const evidence = retrieveKnowledge(`${resolved.label} ${resolved.formula}`);
     trace.retrievalQuery = `${resolved.label} ${resolved.formula}`;
+    trace.graph = evidence.graph;
     trace.retrieval = evidence.hits;
     trace.concepts = evidence.concepts;
     trace.expandedConcepts = evidence.expandedConcepts;
@@ -849,24 +778,35 @@ export async function answerQuestion(
     text = `${formatMetric("claims", snapshot.values.claims)} claim headers and ${formatMetric("lines", snapshot.values.lines)} claim lines. These are separate grains; header amounts are never repeated through the line join.`;
   if (!projected && products) {
     if (/diabet/i.test(question) && /paid|spend|amount/i.test(question)) {
-      const memberTokens = new Set(
-        (products.member360.rows as MemberRecord[])
-          .filter((row) => row.diagnoses.some((code) => /^E1[0-4]/.test(code)))
-          .map((row) => row.member_token),
+      const cohort = graphDiabetesPayments(
+        buildHealthcareGraph(products),
+        /members?/.test(question),
       );
-      const selected = (products.claims360.rows as ClaimRecord[]).filter(
-        (row) =>
-          /members?/.test(question)
-            ? memberTokens.has(row.member_token)
-            : /^E1[0-4]/.test(row.diagnosis),
-      );
-      const known = selected.filter((row) => row.paid_amount !== null);
-      displayValue = known.length
-        ? round(known.reduce((sum, row) => sum + row.paid_amount!, 0))
-        : null;
-      text = known.length
-        ? `Known paid amount: ${formatMetric("paid", round(known.reduce((sum, row) => sum + row.paid_amount!, 0)))} across ${selected.length} claims. ${selected.length - known.length} outcomes remain unknown. Cohort path: ${/members?/.test(question) ? "member condition → member_token → claim header" : "claim diagnosis → claim header"}.`
-        : "No known payment outcomes exist for this cohort.";
+      displayValue = cohort.value;
+      text =
+        cohort.value !== null
+          ? `Known paid amount: ${formatMetric("paid", cohort.value)} across ${cohort.claimCount} claims. ${cohort.unknownCount} outcomes remain unknown. Cohort path: ${/members?/.test(question) ? "member condition → member_token → claim header" : "claim diagnosis → claim header"}.`
+          : "No known payment outcomes exist for this cohort.";
+      executedFacts = [
+        {
+          id: "result:paid",
+          cohortPath: /members?/.test(question)
+            ? "member-condition"
+            : "claim-diagnosis",
+          cohortCount: cohort.memberCount,
+          label: "Known paid amount for diabetes cohort",
+          value: formatMetric("paid", cohort.value),
+          products: ["member360", "claims360"],
+          inputCount:
+            healthcareMetrics(buildHealthcareGraph(products)).values.claims ||
+            0,
+          matchedCount: cohort.claimCount,
+          relationship: /members?/.test(question)
+            ? "Member → has condition → Diagnosis; Member → has claim → Claim → supplied paid amount"
+            : "Claim → records diagnosis → Diagnosis; Claim → supplied paid amount",
+          detail: `${cohort.memberCount} diabetes members identified through diagnosis edges. ${cohort.claimCount} selected claims; ${cohort.unknownCount} unknown payment outcomes excluded from the sum. Member-condition and claim-diagnosis paths are different queries.`,
+        },
+      ];
       guard(
         "availability",
         "Available evidence and denominators",
@@ -898,32 +838,20 @@ export async function answerQuestion(
       intent === "source" ||
       /practice|provider|outcome|break/.test(question)
     ) {
-      const counts = new Map<string, number>();
-      if (required === "claims360") {
-        for (const row of products.claims360.rows as ClaimRecord[]) {
-          const key = /provider|practice/.test(question)
-            ? row.provider
-            : row.outcome;
-          counts.set(key, (counts.get(key) || 0) + 1);
-        }
-      } else
-        for (const row of products.member360.rows as MemberRecord[]) {
-          const categories =
-            intent === "source"
-              ? row.sources
-              : intent === "medication"
-                ? row.medications
-                : row.diagnoses;
-          for (const label of new Set(
-            categories.filter(
-              (label) => intent !== "diabetes" || /^E1[0-4]/.test(label),
-            ),
-          ))
-            counts.set(label, (counts.get(label) || 0) + 1);
-        }
-      rows = [...counts]
-        .sort(([a], [b]) => a.localeCompare(b))
-        .map(([Category, Count]) => ({ Category, Count }));
+      const categories = healthcareCategories(buildHealthcareGraph(products));
+      const key =
+        required === "claims360"
+          ? /provider|practice/.test(question)
+            ? "practice"
+            : "outcome"
+          : intent === "source"
+            ? "source"
+            : intent === "medication"
+              ? "medication"
+              : "diagnosis";
+      rows = categories[key]
+        .filter((row) => intent !== "diabetes" || /^E1[0-4]/.test(row.label))
+        .map((row) => ({ Category: row.label, Count: row.value }));
     }
   }
   if (projected && context.impact?.categories) {

@@ -42,6 +42,7 @@ export default function AgentReply({
           <AgentAnswerTrace
             trace={message.answer.trace}
             activeStage={presentation.activeStage}
+            revealFacts={presentation.complete}
           />
         )}
         {!presentation.complete && (

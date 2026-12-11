@@ -58,3 +58,10 @@ export const registry = await import(
 export const presentation = await import(
   pathToFileURL(join(out, "services/agentPresentation.js"))
 );
+
+export const graph = await import(
+  pathToFileURL(join(out, "services/localGraphRag.js"))
+);
+export const healthGraph = await import(
+  pathToFileURL(join(out, "services/healthcareGraph.js"))
+);

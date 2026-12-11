@@ -81,7 +81,7 @@ The production agent boundary should:
 6. Reject unsupported questions, ambiguous measure meanings or unavailable data rather than fabricate an answer.
 7. Evaluate retrieval coverage, citation faithfulness, tool correctness, unsafe tool requests and information leakage. Observe latency and failures without logging unnecessary sensitive content.
 
-Actual local lexical/ontology retrieval in this demo is not vector retrieval or a live LLM. The service interfaces separate retrieval, calculations and composition so production services can replace them independently. An ontology graph need not contain patient instances; conceptual relationships and product/rule definitions already help retrieval and tool routing.
+The demo now executes bounded local GraphRAG over concepts, rules and documents, plus indexed graph queries over published synthetic healthcare records. Each answer stores selected paths, citations and safe aggregate evidence. This is not vector retrieval, the full Microsoft GraphRAG extraction pipeline or a live LLM. The service interfaces separate retrieval, calculations and composition so production services can replace them independently. An ontology graph need not contain patient instances; conceptual relationships and product/rule definitions already help retrieval and tool routing.
 
 ## Browser demo boundaries
 
